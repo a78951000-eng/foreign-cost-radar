@@ -1,0 +1,39 @@
+name: Official market update
+on:
+  schedule:
+    - cron: '17 10,14 * * 1-5' # Taiwan 18:17 and 22:17
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Calendar days to search backwards (first run: 420)'
+        default: '420'
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: radar-update
+  cancel-in-progress: false
+jobs:
+  update:
+    if: vars.OFFICIAL_DATA_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Collect and build
+        env:
+          BACK_DAYS: ${{ inputs.days || '14' }}
+        run: |
+          python scripts/update.py --days "$BACK_DAYS" --limit 330
+      - name: Save verified data and website
+        run: |
+          git config user.name 'radar-data-bot'
+          git config user.email 'radar-data-bot@users.noreply.github.com'
+          git add archive site/data
+          if ! git diff --cached --quiet; then
+            git commit -m 'Update verified daily market data'
+            git push
+          fi
