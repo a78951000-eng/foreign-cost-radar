@@ -141,7 +141,7 @@ def collect_tpex_history(day):
 def backfill_tpex(count):
  today=dt.datetime.now(ZoneInfo('Asia/Taipei')).date()
  accepted=0
- for offset in range(65):
+ for offset in range(count*2+14):
   day=today-dt.timedelta(days=offset)
   if day>=today or day.weekday()>=5:continue
   path=RAW/(day.isoformat()+'.json.gz')
@@ -356,9 +356,9 @@ def build():
   a+=dt.timedelta(days=1)
  write(SITE/'manifest.json',{'schemaVersion':23,'coverage':{'latest':daily_coverage.get(days[-1],{}),'unverified':unverified},'asof':days[-1],'first':days[0],'days':days,'catalog':catalog,'warnings':warnings,'source':j.get('source','TWSE / TPEx 官方日報')+'；未還原除權息','generated':dt.datetime.now(dt.timezone.utc).isoformat()})
 def main():
- ap=argparse.ArgumentParser(); ap.add_argument('--days',type=int,default=14); ap.add_argument('--limit',type=int,default=15); ap.add_argument('--build-only',action='store_true'); ap.add_argument('--tpex-open',action='store_true'); ap.add_argument('--allow-latest',action='store_true'); ap.add_argument('--backfill-tpex-30',action='store_true'); a=ap.parse_args(); RAW.mkdir(exist_ok=True)
- if a.backfill_tpex_30:
-  backfill_tpex(30)
+ ap=argparse.ArgumentParser(); ap.add_argument('--days',type=int,default=14); ap.add_argument('--limit',type=int,default=15); ap.add_argument('--build-only',action='store_true'); ap.add_argument('--tpex-open',action='store_true'); ap.add_argument('--allow-latest',action='store_true'); ap.add_argument('--backfill-tpex-30',action='store_true'); ap.add_argument('--backfill-tpex-150',action='store_true'); a=ap.parse_args(); RAW.mkdir(exist_ok=True)
+ if a.backfill_tpex_30 or a.backfill_tpex_150:
+  backfill_tpex(150 if a.backfill_tpex_150 else 30)
   return
  if a.tpex_open:
   update_open_tpex(a.allow_latest)
