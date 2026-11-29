@@ -3,6 +3,7 @@
 import argparse, datetime as dt, gzip, json, pathlib, re, time, urllib.request, urllib.parse, math
 from zoneinfo import ZoneInfo
 from urllib.error import HTTPError
+import csv, io
 ROOT=pathlib.Path(__file__).resolve().parents[1]; RAW=ROOT/'archive'; SITE=ROOT/'site'/'data'
 TW='https://www.twse.com.tw/rwd/zh/'; OTC='https://www.tpex.org.tw/www/zh-tw/'
 PERIODS=(5,10,20,60,120)
@@ -95,6 +96,71 @@ def margin(j,d,market):
 TPEX_OPEN = 'https://www.tpex.org.tw/openapi/v1/'
 TPEX_SOURCE = '僅上櫃｜櫃買中心資料，由金融監督管理委員會證券期貨局提供｜政府資料開放授權條款第1版'
 
+def history_report(url,params):
+ time.sleep(2.5)
+ request=urllib.request.Request(url+'?'+urllib.parse.urlencode(params),headers={'User-Agent':'ForeignCostRadar/2.3'})
+ with urllib.request.urlopen(request,timeout=35) as response:
+  return response.read().decode('utf-8-sig')
+
+def history_csv(path,day,**params):
+ url='https://www.tpex.org.tw/web/stock/'+path
+ roc=f'{day.year-1911:03}{day.month:02}{day.day:02}'
+ report=history_report(url,{'l':'zh-tw','o':'data','d':f'{roc[:3]}/{roc[3:5]}/{roc[5:]}',**params})
+ reader=csv.reader(io.StringIO(report))
+ header=next(reader,[])
+ rows=[row for row in reader if row]
+ if not header or header[0]!='資料日期' or not rows or any(len(row)!=len(header) or row[0]!=roc for row in rows):
+  raise ValueError(f'{day} {path} CSV 欄位或日期不符')
+ return dict(date=day.strftime('%Y%m%d'),fields=header[1:],data=[row[1:] for row in rows])
+
+def collect_tpex_history(day):
+ query={'date':day.strftime('%Y/%m/%d'),'type':'EW','response':'json'}
+ report=json.loads(history_report(OTC+'afterTrading/otc',query))
+ if not date_matches(report,day) or report.get('stat')!='ok':
+  raise ValueError(f'{day} 行情查詢失敗')
+ if not any(t.get('data') for t in tables(report)):
+  return None
+ prices=quotes(report,day,'TPEX')
+ trade_report=history_csv('3insti/DAILY_TradE/3itrade_hedge_result.php',day,se='EW',t='D')
+ f,rows=table(trade_report,['外資及陸資不含外資自營商買進股數','投信買進股數','自營商買進股數'])
+ keys=('代號','外資及陸資不含外資自營商買進股數','外資及陸資不含外資自營商賣出股數',
+       '外資及陸資不含外資自營商買賣超股數','投信買進股數','自營商買進股數',
+       '投信買賣超股數','自營商買賣超股數','三大法人買賣超股數合計')
+ ci,*indices=[idx(f,k) for k in keys]
+ trades={}
+ for row in rows:
+  buy,sell,net,trust,dealer,trust_net,dealer_net,total=(num(row[i]) for i in indices)
+  if None in (buy,sell,net,trust,dealer,trust_net,dealer_net,total) or buy-sell!=net or min(buy,sell,trust,dealer)<0:
+   continue
+  trades[row[ci].strip()]=dict(foreignBuy=buy,foreignSell=sell,trustBuy=trust,dealerBuy=dealer,
+                              trustNet=trust_net,dealerNet=dealer_net,institutionNet=total)
+ holds=holding(history_csv('3insti/qfii/qfii_result.php',day),day)
+ finance=margin(history_csv('margin_trading/margin_balance/margin_bal_result.php',day),day,'TPEX')
+ return tpex_snapshot(day,prices,trades,holds,finance)
+
+def backfill_tpex(count):
+ today=dt.datetime.now(ZoneInfo('Asia/Taipei')).date()
+ accepted=0
+ for offset in range(65):
+  day=today-dt.timedelta(days=offset)
+  if day>=today or day.weekday()>=5:continue
+  path=RAW/(day.isoformat()+'.json.gz')
+  if path.exists():
+   with gzip.open(path,'rt',encoding='utf-8') as file:snapshot=json.load(file)
+   if snapshot.get('source')!=TPEX_SOURCE or set(snapshot.get('coverage',{}))!={'TPEX'}:
+    raise ValueError(f'{day} 快照來源不符')
+  else:
+   snapshot=collect_tpex_history(day)
+   if snapshot is None:
+    print(f'{day} 無成交報表',flush=True)
+    continue
+   save_tpex_snapshot(path,snapshot)
+  accepted+=1
+  print(day,snapshot['coverage'],flush=True)
+  if accepted==count:break
+ if accepted!=count:raise ValueError(f'只取得 {accepted}/{count} 個交易日')
+ build()
+
 def open_report(endpoint):
  time.sleep(1.5)
  request=urllib.request.Request(TPEX_OPEN+endpoint,headers={'Accept':'application/json','User-Agent':'ForeignCostRadar/2.3'})
@@ -150,6 +216,9 @@ def collect_open_tpex(day,prices):
  margin_fields=['代號','資買','資賣','資餘額']
  margin_keys=('SecuritiesCompanyCode','MarginPurchase','MarginSales','MarginPurchaseBalance')
  financing=margin({'date':report_date,'fields':margin_fields,'data':[[row[k] for k in margin_keys] for row in reports['margin']]},day,'TPEX')
+ return tpex_snapshot(day,prices,trades,holdings,financing)
+
+def tpex_snapshot(day,prices,trades,holdings,financing):
  merged={}
  for code,price in prices.items():
   trade=trades.get(code)
@@ -163,6 +232,12 @@ def collect_open_tpex(day,prices):
  if len(merged)<250 or len(merged)<.75*len(prices) or not coverage['holding'] or not coverage['margin']:
   raise ValueError(f'上櫃資料涵蓋不足：{coverage}')
  return dict(date=day.isoformat(),stocks=merged,warnings=[],coverage={'TPEX':coverage},source=TPEX_SOURCE)
+
+def save_tpex_snapshot(path,snapshot):
+ temp=path.with_suffix('.tmp')
+ with gzip.open(temp,'wt',encoding='utf-8') as file:
+  json.dump(snapshot,file,ensure_ascii=False,separators=(',',':'),allow_nan=False)
+ temp.replace(path)
 
 def update_open_tpex(allow_latest):
  today=dt.datetime.now(ZoneInfo('Asia/Taipei')).date()
@@ -181,10 +256,7 @@ def update_open_tpex(allow_latest):
   return
  snapshot=collect_open_tpex(day,prices)
  RAW.mkdir(exist_ok=True)
- temp=path.with_suffix('.tmp')
- with gzip.open(temp,'wt',encoding='utf-8') as file:
-  json.dump(snapshot,file,ensure_ascii=False,separators=(',',':'),allow_nan=False)
- temp.replace(path)
+ save_tpex_snapshot(path,snapshot)
  build()
  write(SITE/'update-status.json',{'attemptedAt':dt.datetime.now(dt.timezone.utc).isoformat(),'errors':[],'attempted':1})
  print(day,snapshot['coverage'],flush=True)
@@ -284,7 +356,10 @@ def build():
   a+=dt.timedelta(days=1)
  write(SITE/'manifest.json',{'schemaVersion':23,'coverage':{'latest':daily_coverage.get(days[-1],{}),'unverified':unverified},'asof':days[-1],'first':days[0],'days':days,'catalog':catalog,'warnings':warnings,'source':j.get('source','TWSE / TPEx 官方日報')+'；未還原除權息','generated':dt.datetime.now(dt.timezone.utc).isoformat()})
 def main():
- ap=argparse.ArgumentParser(); ap.add_argument('--days',type=int,default=14); ap.add_argument('--limit',type=int,default=15); ap.add_argument('--build-only',action='store_true'); ap.add_argument('--tpex-open',action='store_true'); ap.add_argument('--allow-latest',action='store_true'); a=ap.parse_args(); RAW.mkdir(exist_ok=True)
+ ap=argparse.ArgumentParser(); ap.add_argument('--days',type=int,default=14); ap.add_argument('--limit',type=int,default=15); ap.add_argument('--build-only',action='store_true'); ap.add_argument('--tpex-open',action='store_true'); ap.add_argument('--allow-latest',action='store_true'); ap.add_argument('--backfill-tpex-30',action='store_true'); a=ap.parse_args(); RAW.mkdir(exist_ok=True)
+ if a.backfill_tpex_30:
+  backfill_tpex(30)
+  return
  if a.tpex_open:
   update_open_tpex(a.allow_latest)
   return
