@@ -8,6 +8,10 @@ on:
         description: Backfill 30 completed TPEx trading days
         type: boolean
         default: false
+      backfill_150:
+        description: Backfill to 150 completed TPEx trading days
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -16,7 +20,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,9 +28,12 @@ jobs:
           python-version: '3.12'
       - name: Collect and build
         env:
+          BACKFILL_150: ${{ inputs.backfill_150 }}
           BACKFILL_30: ${{ inputs.backfill_30 }}
         run: |
-          if [ "$BACKFILL_30" = true ]; then
+          if [ "$BACKFILL_150" = true ]; then
+            python scripts/update.py --backfill-tpex-150
+          elif [ "$BACKFILL_30" = true ]; then
             python scripts/update.py --backfill-tpex-30
           elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             python scripts/update.py --tpex-open --allow-latest
