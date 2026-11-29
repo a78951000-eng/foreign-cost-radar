@@ -2,6 +2,7 @@
 """Fetch public daily reports, retain validated paired market snapshots. No invented rows."""
 import argparse, datetime as dt, gzip, json, pathlib, re, time, urllib.request, urllib.parse, math
 from zoneinfo import ZoneInfo
+from urllib.error import HTTPError
 ROOT=pathlib.Path(__file__).resolve().parents[1]; RAW=ROOT/'archive'; SITE=ROOT/'site'/'data'
 TW='https://www.twse.com.tw/rwd/zh/'; OTC='https://www.tpex.org.tw/www/zh-tw/'
 PERIODS=(5,10,20,60,120)
@@ -90,6 +91,103 @@ def margin(j,d,market):
    out[code]=dict(marginBuy=int(buy)*1000,marginSell=int(sell)*1000,marginBalance=int(balance)*1000)
  if not out: raise ValueError('融資報表沒有有效資料')
  return out
+
+TPEX_OPEN = 'https://www.tpex.org.tw/openapi/v1/'
+TPEX_SOURCE = '僅上櫃｜櫃買中心資料，由金融監督管理委員會證券期貨局提供｜政府資料開放授權條款第1版'
+
+def open_report(endpoint):
+ time.sleep(1.5)
+ request=urllib.request.Request(TPEX_OPEN+endpoint,headers={'Accept':'application/json','User-Agent':'ForeignCostRadar/2.3'})
+ try:
+  with urllib.request.urlopen(request,timeout=35) as response:
+   rows=json.load(response)
+ except HTTPError as error:
+  if error.code==429:
+   raise RuntimeError('櫃買中心限流，本次停止，等待下一次排程') from error
+  raise
+ if not isinstance(rows,list) or not rows:
+  raise ValueError(endpoint+' 未提供資料')
+ dates={str(row['Date']) for row in rows}
+ if len(dates)!=1 or not re.fullmatch(r'\d{7}',next(iter(dates))):
+  raise ValueError(endpoint+' 報表日期不一致')
+ roc=next(iter(dates))
+ return dt.date(int(roc[:3])+1911,int(roc[3:5]),int(roc[5:])),rows
+
+def collect_open_tpex(day,prices):
+ reports={}
+ for key,endpoint in (
+  ('trades','tpex_3insti_daily_trading'),
+  ('holding','tpex_3insti_qfii'),
+  ('margin','tpex_mainboard_margin_balance'),
+ ):
+  report_day,rows=open_report(endpoint)
+  if report_day!=day:
+   raise ValueError(f'{endpoint} 資料日期 {report_day} 尚未與行情 {day} 一致')
+  reports[key]=rows
+ fields=['代號','名稱','開盤','最高','最低','收盤','成交股數','成交金額']
+ price_keys=('SecuritiesCompanyCode','CompanyName','Open','High','Low','Close','TradingShares','TransactionAmount')
+ report_date=day.strftime('%Y%m%d')
+ prices=quotes({'date':report_date,'fields':fields,'data':[[row[k] for k in price_keys] for row in prices]},day,'TPEX')
+ trades={}
+ for row in reports['trades']:
+  code=row['SecuritiesCompanyCode'].strip()
+  buy,sell,net,trust,dealer,total=(num(row[k]) for k in (
+   'Foreign Investors include Mainland Area Investors (Foreign Dealers excluded)-Total Buy',
+   ' Foreign Investors include Mainland Area Investors (Foreign Dealers excluded)-Total Sell',
+   'Foreign Investors include Mainland Area Investors (Foreign Dealers excluded)-Difference',
+   'SecuritiesInvestmentTrustCompanies-TotalBuy','Dealers-TotalBuy','TotalDifference',
+  ))
+  if None in (buy,sell,net,trust,dealer,total) or min(buy,sell,trust,dealer)<0 or buy-sell!=net:
+   continue
+  trades[code]=dict(foreignBuy=buy,foreignSell=sell,trustBuy=trust,dealerBuy=dealer,
+                    trustNet=num(row['SecuritiesInvestmentTrustCompanies-Difference']),
+                    dealerNet=num(row['Dealers-Difference']),institutionNet=total)
+ holdings={}
+ for row in reports['holding']:
+  value=num(row['PercentageOfSharesOC/FMIHeld'])
+  if value is not None and 0<=value<=100:
+   holdings[row['SecuritiesCompanyCode'].strip()]=value
+ margin_fields=['代號','資買','資賣','資餘額']
+ margin_keys=('SecuritiesCompanyCode','MarginPurchase','MarginSales','MarginPurchaseBalance')
+ financing=margin({'date':report_date,'fields':margin_fields,'data':[[row[k] for k in margin_keys] for row in reports['margin']]},day,'TPEX')
+ merged={}
+ for code,price in prices.items():
+  trade=trades.get(code)
+  if not trade or max(trade['foreignBuy'],trade['foreignSell'])>price['volume']:continue
+  row={**price,**trade,**financing.get(code,{})}
+  if code in holdings:row['holdingPct']=holdings[code]
+  merged[code]=row
+ coverage=dict(quotes=len(prices),matched=len(merged),
+               holding=sum('holdingPct' in row for row in merged.values()),
+               margin=sum('marginBuy' in row for row in merged.values()))
+ if len(merged)<250 or len(merged)<.75*len(prices) or not coverage['holding'] or not coverage['margin']:
+  raise ValueError(f'上櫃資料涵蓋不足：{coverage}')
+ return dict(date=day.isoformat(),stocks=merged,warnings=[],coverage={'TPEX':coverage},source=TPEX_SOURCE)
+
+def update_open_tpex(allow_latest):
+ today=dt.datetime.now(ZoneInfo('Asia/Taipei')).date()
+ if not allow_latest and (RAW/(today.isoformat()+'.json.gz')).exists():
+  print(f'{today} 已有完整快照，免補抓')
+  return
+ day,prices=open_report('tpex_mainboard_daily_close_quotes')
+ if day>today:raise ValueError('行情日期晚於台灣今日')
+ if not allow_latest and day!=today:
+  print(f'{today} 尚無當日行情，公布的最新行情是 {day}')
+  return
+ path=RAW/(day.isoformat()+'.json.gz')
+ if path.exists():
+  print(f'{day} 已有完整快照')
+  if not (SITE/'manifest.json').exists():build()
+  return
+ snapshot=collect_open_tpex(day,prices)
+ RAW.mkdir(exist_ok=True)
+ temp=path.with_suffix('.tmp')
+ with gzip.open(temp,'wt',encoding='utf-8') as file:
+  json.dump(snapshot,file,ensure_ascii=False,separators=(',',':'),allow_nan=False)
+ temp.replace(path)
+ build()
+ write(SITE/'update-status.json',{'attemptedAt':dt.datetime.now(dt.timezone.utc).isoformat(),'errors':[],'attempted':1})
+ print(day,snapshot['coverage'],flush=True)
 def collect(d):
  day=d.strftime('%Y%m%d'); roc=f'{d.year-1911}/{d.month:02}/{d.day:02}'; params={'date':day,'type':'ALLBUT0999'}; op={'date':d.strftime('%Y/%m/%d'),'type':'EW'}
  q=fetch(TW,'afterTrading/MI_INDEX',params); oq=fetch(OTC,'afterTrading/otc',op)
@@ -184,9 +282,12 @@ def build():
  while a<=end:
   if a.weekday()<5 and a.isoformat() not in known:unverified.append(a.isoformat())
   a+=dt.timedelta(days=1)
- write(SITE/'manifest.json',{'schemaVersion':23,'coverage':{'latest':daily_coverage.get(days[-1],{}),'unverified':unverified},'asof':days[-1],'first':days[0],'days':days,'catalog':catalog,'warnings':warnings,'source':'TWSE / TPEx 官方日報；未還原除權息','generated':dt.datetime.now(dt.timezone.utc).isoformat()})
+ write(SITE/'manifest.json',{'schemaVersion':23,'coverage':{'latest':daily_coverage.get(days[-1],{}),'unverified':unverified},'asof':days[-1],'first':days[0],'days':days,'catalog':catalog,'warnings':warnings,'source':j.get('source','TWSE / TPEx 官方日報')+'；未還原除權息','generated':dt.datetime.now(dt.timezone.utc).isoformat()})
 def main():
- ap=argparse.ArgumentParser(); ap.add_argument('--days',type=int,default=14); ap.add_argument('--limit',type=int,default=15); ap.add_argument('--build-only',action='store_true'); a=ap.parse_args(); RAW.mkdir(exist_ok=True)
+ ap=argparse.ArgumentParser(); ap.add_argument('--days',type=int,default=14); ap.add_argument('--limit',type=int,default=15); ap.add_argument('--build-only',action='store_true'); ap.add_argument('--tpex-open',action='store_true'); ap.add_argument('--allow-latest',action='store_true'); a=ap.parse_args(); RAW.mkdir(exist_ok=True)
+ if a.tpex_open:
+  update_open_tpex(a.allow_latest)
+  return
  if not a.build_only:
   today=dt.datetime.now(ZoneInfo('Asia/Taipei')).date(); errors=[]; attempted=0
   for n in range(a.days):
