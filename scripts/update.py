@@ -2,7 +2,7 @@
 """Fetch public daily reports, retain validated paired market snapshots. No invented rows."""
 import argparse, datetime as dt, gzip, json, pathlib, re, time, urllib.request, urllib.parse, math
 from zoneinfo import ZoneInfo
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 import csv, io
 ROOT=pathlib.Path(__file__).resolve().parents[1]; RAW=ROOT/'archive'; SITE=ROOT/'site'/'data'
 TW='https://www.twse.com.tw/rwd/zh/'; OTC='https://www.tpex.org.tw/www/zh-tw/'
@@ -99,8 +99,15 @@ TPEX_SOURCE = '僅上櫃｜櫃買中心資料，由金融監督管理委員會�
 def history_report(url,params):
  time.sleep(2.5)
  request=urllib.request.Request(url+'?'+urllib.parse.urlencode(params),headers={'User-Agent':'ForeignCostRadar/2.3'})
- with urllib.request.urlopen(request,timeout=35) as response:
-  return response.read().decode('utf-8-sig')
+ for attempt in range(3):
+  try:
+   with urllib.request.urlopen(request,timeout=35) as response:
+    return response.read().decode('utf-8-sig')
+  except HTTPError as error:
+   if error.code not in (500,502,503,504) or attempt==2:raise
+  except (URLError,TimeoutError,ConnectionError):
+   if attempt==2:raise
+  time.sleep(10*(attempt+1))
 
 def history_csv(path,day,**params):
  url='https://www.tpex.org.tw/web/stock/'+path
