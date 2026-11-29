@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Fetch public daily reports, retain validated paired market snapshots. No invented rows."""
+import argparse, datetime as dt, gzip, json, pathlib, re, time, urllib.request, urllib.parse, math
+from zoneinfo import ZoneInfo
+ROOT=pathlib.Path(__file__).resolve().parents[1]; RAW=ROOT/'archive'; SITE=ROOT/'site'/'data'
+TW='https://www.twse.com.tw/rwd/zh/'; OTC='https://www.tpex.org.tw/www/zh-tw/'
+PERIODS=(5,10,20,60,120)
+def norm(x): return re.sub(r'[\s%％()]','',str(x)) .replace('（','').replace('）','')
+def num(x):
+ try:
+  v=float(str(x).replace(',','').replace('%','').replace('％','').strip()); return v if math.isfinite(v) else None
+ except (ValueError,TypeError): return None
+def date_matches(j,d):
+ s=str(j.get('date','')); digits=re.sub(r'\D','',s); return digits in {d.strftime('%Y%m%d'),f'{d.year-1911:03}{d.month:02}{d.day:02}'}
+def fetch(base,path,params):
+ url=base+path+'?'+urllib.parse.urlencode({**params,'response':'json'})
+ for i in range(3):
+  try:
+   time.sleep(1.2); req=urllib.request.Request(url,headers={'User-Agent':'ForeignCostRadar/2.3 public daily reports','Accept':'application/json'}); 
+   with urllib.request.urlopen(req,timeout=35) as res: return json.load(res)
+  except Exception as e:
+   if i==2: raise RuntimeError(f'{path}: {e}') from e
+   time.sleep(3*(i+1))
+def tables(j): return [j]+j.get('tables',[])
+def table(j,keys):
+ for t in tables(j):
+  f=[norm(x) for x in t.get('fields',[])]; rows=t.get('data',[])
+  if rows and all(any(k in x for x in f) for k in keys): return f,rows
+ raise ValueError('報表缺少欄位 '+str(keys))
+def idx(f,*keys):
+ for key in keys:
+  for i,x in enumerate(f):
+   if key==x: return i
+ for key in keys:
+  for i,x in enumerate(f):
+   if key in x: return i
+ raise ValueError('欄位缺少 '+str(keys))
+def quotes(j,d,market):
+ if not date_matches(j,d): raise ValueError('行情日期不符或未公布')
+ f,rows=table(j,['收盤','開盤','最高','最低','成交股數','成交金額'])
+ ix=[idx(f,*k) for k in [('證券代號','代號','股票代號'),('證券名稱','名稱','股票名稱'),('開盤價','開盤'),('最高價','最高'),('最低價','最低'),('收盤價','收盤'),('成交股數',),('成交金額',)]]
+ out={}
+ for r in rows:
+  c,n,*v=[r[i] for i in ix]; c=str(c).strip(); v=list(map(num,v))
+  if not re.fullmatch(r'(?:[1-9]\d{3}|00\d{2,4}[A-Z]?)',c) or any(x is None for x in v): continue
+  o,h,l,p,vol,amt=v
+  if min(o,h,l,p,vol,amt)<=0 or h<max(o,l,p) or l>min(o,p): continue
+  out[c]=dict(name=str(n).strip(),market=market,date=d.isoformat(),open=o,high=h,low=l,close=p,volume=int(vol),amount=int(amt))
+ return out
+def inst(j,d,market):
+ if not date_matches(j,d): raise ValueError('法人日期不符或未公布')
+ out={}
+ if market=='TWSE':
+  f,rows=table(j,['外陸資買進股數','投信買進股數','自營商買進股數']); indices=[idx(f,'證券代號'),idx(f,'外陸資買進股數不含外資自營商'),idx(f,'外陸資賣出股數不含外資自營商'),idx(f,'投信買進股數'),idx(f,'自營商買進股數自行買賣'),idx(f,'自營商買進股數避險')]
+  for row in rows:
+   c,*vals=[row[i] for i in indices]; b,s,t,a,h=map(num,vals)
+   if all(x is not None and x>=0 for x in [b,s,t,a,h]): out[str(c).strip()]=dict(foreignBuy=b,foreignSell=s,trustBuy=t,dealerBuy=a+h)
+ else:
+  f,rows=table(j,['買進股數','賣出股數','買賣超股數'])
+  if len(f)!=24 or not all('買進' in f[i] for i in [2,5,8,11,14,17,20]): raise ValueError('上櫃法人欄位格式變更')
+  for row in rows:
+   a=list(map(num,row[2:24]));
+   if any(x is None for x in a): continue
+   if any(a[i]-a[i+1]!=a[i+2] for i in range(0,21,3)) or a[14]+a[17]!=a[20] or a[2]+a[11]+a[20]!=a[21]: raise ValueError('上櫃法人加總驗證失敗')
+   out[str(row[0]).strip()]=dict(foreignBuy=a[0],foreignSell=a[1],trustBuy=a[9],dealerBuy=a[18])
+ return out
+def holding(j,d):
+ if not date_matches(j,d): raise ValueError('持股日期不符')
+ f,rows=table(j,['持股比率']); ci=idx(f,'證券代號','股票代號','代號'); pi=idx(f,'全體外資持股比率','全體外資及陸資持股比率','僑外資及陸資持股比率','外資及陸資持股比率','僑外資及陸資持股比例','持股比率','持股比例'); out={}
+ for row in rows:
+  v=num(row[pi]);
+  if v is not None and 0<=v<=100: out[str(row[ci]).strip()]=v
+ return out
+def collect(d):
+ day=d.strftime('%Y%m%d'); roc=f'{d.year-1911}/{d.month:02}/{d.day:02}'; params={'date':day,'type':'ALLBUT0999'}; op={'date':d.strftime('%Y/%m/%d'),'type':'EW'}
+ q=fetch(TW,'afterTrading/MI_INDEX',params); oq=fetch(OTC,'afterTrading/otc',op)
+ result={}; warnings=[]; coverage={}
+ for m,j,b,p,ip,qp in [('TWSE',q,TW,{'date':day,'selectType':'ALLBUT0999'},'fund/T86','fund/MI_QFIIS'),('TPEX',oq,OTC,{'date':d.strftime('%Y/%m/%d'),'type':'Daily','sect':'EW','id':''},'insti/dailyTrade','insti/qfii')]:
+  price=quotes(j,d,m); trades=inst(fetch(b,ip,p),d,m)
+  merged={c:{**r,**trades.get(c,{})} for c,r in price.items() if c in trades and trades[c]['foreignBuy']<=r['volume'] and trades[c]['foreignSell']<=r['volume']}
+  if len(merged)<(450 if m=='TWSE' else 250) or len(merged)<.75*len(price): raise ValueError(f'{m} 涵蓋不足: {len(merged)}/{len(price)}')
+  if qp:
+   try:
+    h=holding(fetch(b,qp,p if m=='TWSE' else {'date':d.strftime('%Y/%m/%d')}),d)
+    for c,r in merged.items():
+     if c in h:r['holdingPct']=h[c]
+   except Exception as e:warnings.append(m+' 持股：'+str(e))
+  else:
+   warnings.append('TPEX 歷史持股端點尚待確認；不以買賣超推估比例')
+  coverage[m]={"quotes":len(price),"matched":len(merged),"holding":sum("holdingPct" in r for r in merged.values())}; result.update(merged)
+ return {'date':d.isoformat(),'stocks':result,'warnings':warnings,'coverage':coverage}
+def write(path,obj):
+ path.parent.mkdir(parents=True,exist_ok=True); path.write_text(json.dumps(obj,ensure_ascii=False,separators=(',',':'),allow_nan=False),encoding='utf-8')
+def ema(values,n):
+ out=[]; seed=[]; prev=None
+ for v in values:
+  if v is None: seed=[]; prev=None; out.append(None); continue
+  if prev is None:
+   seed.append(v)
+   if len(seed)==n: prev=sum(seed)/n; seed=[]
+  else: prev+=(v-prev)*2/(n+1)
+  out.append(prev)
+ return out
+
+def features(rs,days):
+ rm={r['date']:r for r in rs}; rows=[rm.get(d) for d in days]
+ closes=[r['close'] if r else None for r in rows]
+ a,b=ema(closes,12),ema(closes,26); dif=[x-y if x is not None and y is not None else None for x,y in zip(a,b)]; sig=ema(dif,9); hist=[x-y if x is not None and y is not None else None for x,y in zip(dif,sig)]; out={}
+ for i,r in enumerate(rows):
+  if not r: continue
+  last=rows[max(0,i-2):i+1]; B=all(v['foreignBuy']>v['foreignSell'] for v in last) if len(last)==3 and all(v is not None for v in last) else None
+  C=hist[i-1]<=0 and hist[i]>0 if i and hist[i-1] is not None and hist[i] is not None else None
+  h=r.get('holdingPct'); ph=rows[i-1].get('holdingPct') if i and rows[i-1] else None; D=h>ph if h is not None and ph is not None else None
+  w=closes[max(0,i-19):i+1]; E=r['close']>sum(w)/20 if len(w)==20 and all(v is not None for v in w) else None
+  F=False if B is False or C is False else True if B is True and C is True else None
+  out[r['date']]=dict(A=True,B=B,C=C,D=D,E=E,F=F)
+ return out
+
+def build():
+ from collections import defaultdict
+ days=[]; stocks=defaultdict(list); warnings=[]; daily_coverage={}
+ for path in sorted(RAW.glob('*.json.gz')):
+  with gzip.open(path,'rt',encoding='utf-8') as f: j=json.load(f)
+  days.append(j['date']); warnings=j.get('warnings',[]); daily_coverage[j['date']]=j.get('coverage',{})
+  for c,r in j['stocks'].items(): stocks[c].append(r)
+ if not days: raise RuntimeError('尚無通過驗證的真實資料，停止發布')
+ # per-stock daily data plus lightweight catalog; all rankings computed from historical universe, not today's survivors.
+ catalog={}; ranks={f'{p}-{s}':defaultdict(list) for p in PERIODS for s in ['all','stocks']}; dayindex={d:i for i,d in enumerate(days)}; coverage={p:defaultdict(int) for p in PERIODS}; rowmaps={}; flagmaps={}
+ for c,rs in stocks.items():
+  meta=rs[-1]; clean=[{k:v for k,v in r.items() if k not in ('name','market')} for r in rs]; rowmaps[c]={r['date']:r for r in clean}; write(SITE/'stocks'/f'{c}.json',{'name':meta['name'],'market':meta['market'],'rows':clean}); catalog[c]={'name':meta['name'],'market':meta['market'],'rows':[clean[-1]]}
+  flagmaps[c]=features(clean,days)
+  prefix=[0.]; qty=[0.]; net=[0.]
+  for r in rs: prefix.append(prefix[-1]+r['amount']/r['volume']*r['foreignBuy']); qty.append(qty[-1]+r['foreignBuy']); net.append(net[-1]+r['foreignBuy']-r['foreignSell'])
+  for i,r in enumerate(rs):
+   for p in PERIODS:
+    if i+1<p or dayindex[r['date']]-dayindex[rs[i-p+1]['date']]!=p-1 or qty[i+1]<=qty[i+1-p]:continue
+    coverage[p][r['date']]+=1; cost=(prefix[i+1]-prefix[i+1-p])/(qty[i+1]-qty[i+1-p]); higher=(cost/r['close']-1)*100
+    if higher<=0:continue
+    item=dict(code=c,name=r['name'],close=r['close'],c=round(cost,6),diff=round(cost-r['close'],6),higher=round(higher,6),n=net[i+1]-net[i+1-p],holdingPct=r.get('holdingPct'))
+    for s in ['all','stocks']:
+     if s=='all' or re.fullmatch(r'[1-9]\d{3}',c): ranks[f'{p}-{s}'][r['date']].append(item)
+ for key,bydate in ranks.items():
+  history=[]; prev={}; streak={}; p=int(key.split('-')[0]); scope=key.split('-')[1]
+  for d in days:
+   ordered=sorted(bydate.get(d,[]),key=lambda x:(-x['higher'],x['code'])); top=ordered[:10]; current={x['code']:i+1 for i,x in enumerate(top)}; streak={c:streak.get(c,0)+1 for c in current}
+   for x in top:
+    c=x['code']; x['move']=prev[c]-current[c] if c in prev else None; x['streak']=streak[c]; future={}; i=dayindex[d]; rm=rowmaps[c]
+    x['flags']=flagmaps[c][d]; trades={}; bm=rowmaps.get('0050',{}); x['path']=[rm[k]['close'] if k in rm else None for k in days[i+1:i+61]]; x['entryOpen']=rm.get(days[i+1],{}).get('open') if i+1<len(days) else None
+    for h in (5,10,20,60):
+     if i+h>=len(days): future[str(h)]=None;trades[str(h)]={'exitDate':None,'entry':None,'exit':None,'benchmark':None};continue
+     entry=rm.get(days[i+1]); exit=rm.get(days[i+h]); future[str(h)]=round((exit['close']/entry['open']-1)*100,6) if entry and exit and entry['open']>0 else None
+     be=bm.get(days[i+1]); bx=bm.get(days[i+h]); trades[str(h)]=dict(exitDate=days[i+h],entry=entry['open'] if entry else None,exit=exit['close'] if exit else None,benchmark=bx['close']/be['open'] if be and bx and be['open']>0 else None)
+    x['returns']=future; x['trades']=trades
+   history.append({'date':d,'top':top,'qualifying':len(ordered),'eligible':coverage[p][d] if scope=='all' else None}); prev=current
+  write(SITE/'ranks'/f'{key}.json',history)
+ for scope in ('all','stocks'):
+  (SITE/'ranks'/f'240-{scope}.json').unlink(missing_ok=True)
+ unverified=[]; a=dt.date.fromisoformat(days[0]); end=dt.date.fromisoformat(days[-1]); known=set(days)
+ while a<=end:
+  if a.weekday()<5 and a.isoformat() not in known:unverified.append(a.isoformat())
+  a+=dt.timedelta(days=1)
+ write(SITE/'manifest.json',{'schemaVersion':23,'coverage':{'latest':daily_coverage.get(days[-1],{}),'unverified':unverified},'asof':days[-1],'first':days[0],'days':days,'catalog':catalog,'warnings':warnings,'source':'TWSE / TPEx 官方日報；未還原除權息','generated':dt.datetime.now(dt.timezone.utc).isoformat()})
+def main():
+ ap=argparse.ArgumentParser(); ap.add_argument('--days',type=int,default=14); ap.add_argument('--limit',type=int,default=15); ap.add_argument('--build-only',action='store_true'); a=ap.parse_args(); RAW.mkdir(exist_ok=True)
+ if not a.build_only:
+  today=dt.datetime.now(ZoneInfo('Asia/Taipei')).date(); errors=[]; attempted=0
+  for n in range(a.days):
+   d=today-dt.timedelta(days=n); path=RAW/(d.isoformat()+'.json.gz')
+   if d.weekday()>=5:continue
+   if path.exists():
+    with gzip.open(path,'rt',encoding='utf-8') as f:
+     previous=json.load(f)
+    if not previous.get('warnings') and all(
+     previous.get('coverage',{}).get(m,{}).get('holding',0)>0 for m in ('TWSE','TPEX')
+    ):continue
+   if attempted>=a.limit:break
+   attempted+=1
+   try:
+    obj=collect(d)
+    if path.exists():
+     old_coverage=previous.get('coverage',{})
+     if any(
+      obj['coverage'][m]['holding'] < old_coverage.get(m,{}).get('holding',0)
+      for m in ('TWSE','TPEX')
+     ):
+      raise ValueError('補抓後持股涵蓋下降，保留既有快照')
+    tmp=path.with_suffix('.tmp');
+    with gzip.open(tmp,'wt',encoding='utf-8') as f:json.dump(obj,f,ensure_ascii=False,separators=(',',':'),allow_nan=False)
+    tmp.replace(path)
+    print(d,len(obj['stocks']),flush=True)
+   except Exception as e:errors.append(f'{d}: {e}');print(errors[-1],flush=True)
+  print('未取得日期（可能休市或錯誤，未補零）',errors,flush=True)
+  write(SITE/'update-status.json',{'attemptedAt':dt.datetime.now(dt.timezone.utc).isoformat(),'errors':errors,'attempted':attempted})
+ build()
+if __name__=='__main__':main()
