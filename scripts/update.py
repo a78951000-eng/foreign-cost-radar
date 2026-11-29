@@ -71,6 +71,25 @@ def holding(j,d):
   v=num(row[pi]);
   if v is not None and 0<=v<=100: out[str(row[ci]).strip()]=v
  return out
+def margin(j,d,market):
+ if not date_matches(j,d): raise ValueError('融資日期不符或未公布')
+ if market=='TWSE':
+  f,rows=table(j,['代號','現金償還','今日餘額','資券互抵'])
+  if f[:7]!=['代號','名稱','買進','賣出','現金償還','前日餘額','今日餘額']:
+   raise ValueError('上市融資欄位格式變更')
+  ci,bi,si,pi=0,2,3,6
+ else:
+  f,rows=table(j,['資買','資賣','資餘額'])
+  ci,bi,si,pi=[idx(f,k) for k in ('代號','資買','資賣','資餘額')]
+ out={}
+ for row in rows:
+  code=str(row[ci]).strip()
+  if not re.fullmatch(r'[1-9]\d{3}',code): continue
+  buy,sell,balance=(num(row[i]) for i in (bi,si,pi))
+  if all(v is not None and v>=0 and v.is_integer() for v in (buy,sell,balance)):
+   out[code]=dict(marginBuy=int(buy)*1000,marginSell=int(sell)*1000,marginBalance=int(balance)*1000)
+ if not out: raise ValueError('融資報表沒有有效資料')
+ return out
 def collect(d):
  day=d.strftime('%Y%m%d'); roc=f'{d.year-1911}/{d.month:02}/{d.day:02}'; params={'date':day,'type':'ALLBUT0999'}; op={'date':d.strftime('%Y/%m/%d'),'type':'EW'}
  q=fetch(TW,'afterTrading/MI_INDEX',params); oq=fetch(OTC,'afterTrading/otc',op)
@@ -87,7 +106,13 @@ def collect(d):
    except Exception as e:warnings.append(m+' 持股：'+str(e))
   else:
    warnings.append('TPEX 歷史持股端點尚待確認；不以買賣超推估比例')
-  coverage[m]={"quotes":len(price),"matched":len(merged),"holding":sum("holdingPct" in r for r in merged.values())}; result.update(merged)
+  try:
+   mp,mp_args=('marginTrading/MI_MARGN',{'date':day,'selectType':'ALL'}) if m=='TWSE' else ('margin/balance',{'date':d.strftime('%Y/%m/%d')})
+   financing=margin(fetch(b,mp,mp_args),d,m)
+   for c,r in merged.items():
+    if c in financing: r.update(financing[c])
+  except Exception as e: warnings.append(m+' 融資：'+str(e))
+  coverage[m]={"quotes":len(price),"matched":len(merged),"holding":sum("holdingPct" in r for r in merged.values()),"margin":sum("marginBuy" in r for r in merged.values())}; result.update(merged)
  return {'date':d.isoformat(),'stocks':result,'warnings':warnings,'coverage':coverage}
 def write(path,obj):
  path.parent.mkdir(parents=True,exist_ok=True); path.write_text(json.dumps(obj,ensure_ascii=False,separators=(',',':'),allow_nan=False),encoding='utf-8')
@@ -171,7 +196,8 @@ def main():
     with gzip.open(path,'rt',encoding='utf-8') as f:
      previous=json.load(f)
     if not previous.get('warnings') and all(
-     previous.get('coverage',{}).get(m,{}).get('holding',0)>0 for m in ('TWSE','TPEX')
+     previous.get('coverage',{}).get(m,{}).get(field,0)>0
+     for m in ('TWSE','TPEX') for field in ('holding','margin')
     ):continue
    if attempted>=a.limit:break
    attempted+=1
@@ -180,10 +206,10 @@ def main():
     if path.exists():
      old_coverage=previous.get('coverage',{})
      if any(
-      obj['coverage'][m]['holding'] < old_coverage.get(m,{}).get('holding',0)
-      for m in ('TWSE','TPEX')
+      obj['coverage'][m][field] < old_coverage.get(m,{}).get(field,0)
+      for m in ('TWSE','TPEX') for field in ('holding','margin')
      ):
-      raise ValueError('補抓後持股涵蓋下降，保留既有快照')
+      raise ValueError('補抓後資料涵蓋下降，保留既有快照')
     tmp=path.with_suffix('.tmp');
     with gzip.open(tmp,'wt',encoding='utf-8') as f:json.dump(obj,f,ensure_ascii=False,separators=(',',':'),allow_nan=False)
     tmp.replace(path)
