@@ -246,6 +246,32 @@ def save_tpex_snapshot(path,snapshot):
   json.dump(snapshot,file,ensure_ascii=False,separators=(',',':'),allow_nan=False)
  temp.replace(path)
 
+BENCHMARK = 'benchmark-0050.json'
+
+def collect_benchmark_0050(allow_latest):
+ manifest_path=SITE/'manifest.json'
+ if not manifest_path.exists():return
+ manifest=json.loads(manifest_path.read_text(encoding='utf-8'))
+ day=dt.date.fromisoformat(manifest['asof'])
+ if not allow_latest and day!=dt.datetime.now(ZoneInfo('Asia/Taipei')).date():return
+ path=SITE/BENCHMARK
+ records=json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+ if day.isoformat() in records:return
+ url='https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL'
+ rows=json.loads(history_report(url,{}))
+ matches=[row for row in rows if row.get('Code')=='0050' and date_matches({'date':row.get('Date')},day)]
+ if len(matches)!=1:
+  print(f'{day} 0050 行情未公布或日期不符，等待下次更新',flush=True)
+  return
+ row=matches[0]
+ opening,high,low,close=(num(row[key]) for key in ('OpeningPrice','HighestPrice','LowestPrice','ClosingPrice'))
+ if None in (opening,high,low,close) or not 0<low<=min(opening,close)<=max(opening,close)<=high:
+  raise ValueError('0050 價格欄位異常')
+ records[day.isoformat()]=dict(open=opening,high=high,low=low,close=close)
+ write(path,records)
+ build()
+ print(f'{day} 0050 基準價格已收錄',flush=True)
+
 def update_open_tpex(allow_latest):
  today=dt.datetime.now(ZoneInfo('Asia/Taipei')).date()
  if not allow_latest and (RAW/(today.isoformat()+'.json.gz')).exists():
@@ -341,13 +367,15 @@ def build():
     item=dict(code=c,name=r['name'],close=r['close'],c=round(cost,6),diff=round(cost-r['close'],6),higher=round(higher,6),n=net[i+1]-net[i+1-p],holdingPct=r.get('holdingPct'))
     for s in ['all','stocks']:
      if s=='all' or re.fullmatch(r'[1-9]\d{3}',c): ranks[f'{p}-{s}'][r['date']].append(item)
+ benchmark_path=SITE/BENCHMARK
+ benchmark=json.loads(benchmark_path.read_text(encoding='utf-8')) if benchmark_path.exists() else rowmaps.get('0050',{})
  for key,bydate in ranks.items():
   history=[]; prev={}; streak={}; p=int(key.split('-')[0]); scope=key.split('-')[1]
   for d in days:
    ordered=sorted(bydate.get(d,[]),key=lambda x:(-x['higher'],x['code'])); top=ordered[:10]; current={x['code']:i+1 for i,x in enumerate(top)}; streak={c:streak.get(c,0)+1 for c in current}
    for x in top:
     c=x['code']; x['move']=prev[c]-current[c] if c in prev else None; x['streak']=streak[c]; future={}; i=dayindex[d]; rm=rowmaps[c]
-    x['flags']=flagmaps[c][d]; trades={}; bm=rowmaps.get('0050',{}); x['path']=[rm[k]['close'] if k in rm else None for k in days[i+1:i+61]]; x['entryOpen']=rm.get(days[i+1],{}).get('open') if i+1<len(days) else None
+    x['flags']=flagmaps[c][d]; trades={}; bm=benchmark; x['path']=[rm[k]['close'] if k in rm else None for k in days[i+1:i+61]]; x['entryOpen']=rm.get(days[i+1],{}).get('open') if i+1<len(days) else None
     for h in (5,10,20,60):
      if i+h>=len(days): future[str(h)]=None;trades[str(h)]={'exitDate':None,'entry':None,'exit':None,'benchmark':None};continue
      entry=rm.get(days[i+1]); exit=rm.get(days[i+h]); future[str(h)]=round((exit['close']/entry['open']-1)*100,6) if entry and exit and entry['open']>0 else None
@@ -361,7 +389,7 @@ def build():
  while a<=end:
   if a.weekday()<5 and a.isoformat() not in known:unverified.append(a.isoformat())
   a+=dt.timedelta(days=1)
- write(SITE/'manifest.json',{'schemaVersion':23,'coverage':{'latest':daily_coverage.get(days[-1],{}),'unverified':unverified},'asof':days[-1],'first':days[0],'days':days,'catalog':catalog,'warnings':warnings,'source':j.get('source','TWSE / TPEx 官方日報')+'；未還原除權息','generated':dt.datetime.now(dt.timezone.utc).isoformat()})
+ write(SITE/'manifest.json',{'schemaVersion':23,'coverage':{'latest':daily_coverage.get(days[-1],{}),'unverified':unverified},'benchmark0050':{'days':len(benchmark),'latest':max(benchmark,default=None),'close':benchmark[max(benchmark)]['close'] if benchmark else None},'asof':days[-1],'first':days[0],'days':days,'catalog':catalog,'warnings':warnings,'source':j.get('source','TWSE / TPEx 官方日報')+'；未還原除權息','generated':dt.datetime.now(dt.timezone.utc).isoformat()})
 def main():
  ap=argparse.ArgumentParser(); ap.add_argument('--days',type=int,default=14); ap.add_argument('--limit',type=int,default=15); ap.add_argument('--build-only',action='store_true'); ap.add_argument('--tpex-open',action='store_true'); ap.add_argument('--allow-latest',action='store_true'); ap.add_argument('--backfill-tpex-30',action='store_true'); ap.add_argument('--backfill-tpex-150',action='store_true'); a=ap.parse_args(); RAW.mkdir(exist_ok=True)
  if a.backfill_tpex_30 or a.backfill_tpex_150:
@@ -369,6 +397,10 @@ def main():
   return
  if a.tpex_open:
   update_open_tpex(a.allow_latest)
+  try:
+   collect_benchmark_0050(a.allow_latest)
+  except (URLError,TimeoutError,ValueError) as error:
+   print(f'::warning::0050 基準更新失敗：{error}',flush=True)
   return
  if not a.build_only:
   today=dt.datetime.now(ZoneInfo('Asia/Taipei')).date(); errors=[]; attempted=0
