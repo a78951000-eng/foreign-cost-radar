@@ -1,7 +1,7 @@
 name: Official market update
 on:
   schedule:
-    - cron: '17 10,14 * * 1-5' # Taiwan 18:17 and 22:17
+    - cron: '47 12,14 * * 1-5' # Taiwan 20:47 and 22:47
   workflow_dispatch:
     inputs:
       backfill_30:
