@@ -390,8 +390,31 @@ def build():
   if a.weekday()<5 and a.isoformat() not in known:unverified.append(a.isoformat())
   a+=dt.timedelta(days=1)
  write(SITE/'manifest.json',{'schemaVersion':23,'coverage':{'latest':daily_coverage.get(days[-1],{}),'unverified':unverified},'benchmark0050':{'days':len(benchmark),'latest':max(benchmark,default=None),'close':benchmark[max(benchmark)]['close'] if benchmark else None},'asof':days[-1],'first':days[0],'days':days,'catalog':catalog,'warnings':warnings,'source':j.get('source','TWSE / TPEx 官方日報')+'；未還原除權息','generated':dt.datetime.now(dt.timezone.utc).isoformat()})
+def update_listed_quotes():
+ url='https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL'
+ rows=json.loads(history_report(url,{}))
+ dates={str(row['Date']) for row in rows}
+ if len(dates)!=1 or not re.fullmatch(r'\d{7}',next(iter(dates))):
+  raise ValueError('上市日成交資料日期異常')
+ roc=next(iter(dates))
+ day=dt.date(int(roc[:3])+1911,int(roc[3:5]),int(roc[5:]))
+ if day>dt.datetime.now(ZoneInfo('Asia/Taipei')).date():raise ValueError('上市行情日期晚於今日')
+ path=SITE/'listed-quotes.json'
+ if path.exists() and json.loads(path.read_text(encoding='utf-8'))['date']>=day.isoformat():return
+ fields=['證券代號','證券名稱','開盤','最高','最低','收盤','成交股數','成交金額']
+ columns=('Code','Name','OpeningPrice','HighestPrice','LowestPrice','ClosingPrice','TradeVolume','TradeValue')
+ items=quotes(dict(date=day.strftime('%Y%m%d'),fields=fields,data=[[r[k] for k in columns] for r in rows]),day,'TWSE')
+ items={code:row for code,row in items.items() if re.fullmatch(r'[1-9]\d{3}',code)}
+ if len(items)<500:raise ValueError('上市股票日成交資料涵蓋不足')
+ write(path,dict(date=day.isoformat(),quotes=items))
+ print(f'{day} 上市股價 {len(items)} 檔',flush=True)
+
 def main():
- ap=argparse.ArgumentParser(); ap.add_argument('--days',type=int,default=14); ap.add_argument('--limit',type=int,default=15); ap.add_argument('--build-only',action='store_true'); ap.add_argument('--tpex-open',action='store_true'); ap.add_argument('--allow-latest',action='store_true'); ap.add_argument('--backfill-tpex-30',action='store_true'); ap.add_argument('--backfill-tpex-150',action='store_true'); a=ap.parse_args(); RAW.mkdir(exist_ok=True)
+ ap=argparse.ArgumentParser(); ap.add_argument('--days',type=int,default=14); ap.add_argument('--limit',type=int,default=15); ap.add_argument('--build-only',action='store_true'); ap.add_argument('--tpex-open',action='store_true'); ap.add_argument('--allow-latest',action='store_true'); ap.add_argument('--backfill-tpex-30',action='store_true'); ap.add_argument('--backfill-tpex-150',action='store_true'); ap.add_argument('--listed-quotes',action='store_true'); a=ap.parse_args()
+ if a.listed_quotes:
+  update_listed_quotes()
+  return
+ RAW.mkdir(exist_ok=True)
  if a.backfill_tpex_30 or a.backfill_tpex_150:
   backfill_tpex(150 if a.backfill_tpex_150 else 30)
   return
