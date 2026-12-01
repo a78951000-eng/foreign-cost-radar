@@ -80,7 +80,7 @@
       .pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     const data = JSON.parse(decoder.decode(clear));
     if (!data || typeof data !== 'object' || Array.isArray(data) ||
-        Object.entries(data).some(([code, stock]) => !/^[1-9]\d{3}$/.test(code) || typeof stock?.name !== 'string' || !Array.isArray(stock.rows))) {
+        Object.entries(data).some(([code, stock]) => !isListed(code) || typeof stock?.name !== 'string' || !Array.isArray(stock.rows))) {
       throw Error('雲端備份內容不正確');
     }
     return data;
@@ -140,7 +140,7 @@
     return navigator.locks ? navigator.locks.request('fcr-private-publish', send) : send();
   }
 
-  const isListed = code => /^[1-9]\d{3}$/.test(code);
+  const isListed = code => /^[1-9]\d{3}$/.test(code) || code === '0050' || code === '00631L';
 
   function tradingDates(data) {
     const dates = new Set();
