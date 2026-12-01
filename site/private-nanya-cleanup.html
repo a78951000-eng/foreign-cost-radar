@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>南亞歷史資料清理 · 外資成本雷達</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#080f18;color:#edf3fa}
+main{width:min(38rem,calc(100% - 2rem));margin:3rem auto}
+section{padding:1.25rem;border:1px solid #24364a;border-radius:1rem;background:#111c29}
+h1{font-size:1.65rem}p{color:#9aacc2;line-height:1.6}
+button,input,textarea{font:inherit;color:inherit}button{background:#164656;border:1px solid #287c8c;border-radius:.55rem;padding:.55rem .8rem;cursor:pointer}
+textarea{box-sizing:border-box;width:100%;min-height:5rem;background:#0e1724;border:1px solid #24364a;border-radius:.55rem;padding:.6rem;overflow-wrap:anywhere}
+.actions{display:flex;gap:.55rem;flex-wrap:wrap;margin:1rem 0}a{color:#57d7e6}
+#syncStatus{min-height:1.5rem;color:#edf3fa}
+</style>
+
+</head>
+<body>
+<main>
+<a href="/">← 外資成本雷達</a>
+<h1>南亞歷史資料清理</h1>
+<section>
+<p id="role">確認配對狀態中…</p>
+<form id="pair">
+<label for="code">配對碼</label>
+<textarea id="code" spellcheck="false" autocomplete="off"></textarea>
+<div class="actions"><label>或選擇電腦配對檔 <input id="keyFile" type="file" accept=".txt,text/plain"></label></div>
+<button type="submit">驗證並配對此裝置</button>
+</form>
+<div class="actions">
+<button id="push" type="button" hidden>加密上傳本機上市資料</button>
+<button id="pull" type="button" hidden>重新同步</button>
+<button id="show" type="button" hidden>顯示手機配對碼</button>
+</div>
+<div id="readPanel" hidden><label for="readCode">手機配對碼（唯讀）</label><textarea id="readCode" readonly spellcheck="false"></textarea></div>
+<p id="syncStatus" role="status"></p>
+<a id="openRanking" href="/?private=1" hidden>開啟私人上市排行</a>
+<details id="cleanupPanel" hidden>
+<summary>清理 1303 南亞舊資料</summary>
+<p>核對備份後，移除本機和私人雲端的 2026/6/8 以前紀錄。</p>
+<label>刪除前備份 CSV <input id="cleanupBackup" type="file" accept=".csv,text/csv"></label>
+<div class="actions"><button id="cleanupConfirm" type="button">移除備份涵蓋的 31 筆紀錄</button><button id="cleanupCheck" type="button">核對清理結果</button></div>
+<p id="cleanupStatus" role="status"></p>
+</details>
+</section>
+</main>
+<script>
+(() => {
+  const endpoint = '/api/private-listed-sync';
+  const keyPrefix = 'FCR1';
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let connection;
+
+  function store(key, value, change) {
+    connection ??= new Promise((resolve, reject) => {
+      const request = indexedDB.open('fcr-market-data', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    return connection.then(db => new Promise((resolve, reject) => {
+      const writing = arguments.length > 1;
+      const tx = db.transaction('local', writing ? 'readwrite' : 'readonly');
+      const local = tx.objectStore('local');
+      const request = writing && !change ? local.put(value, key) : local.get(key);
+      let changed, cause;
+      if (change) request.onsuccess = () => {
+        try { changed = change(request.result); local.put(changed, key); }
+        catch (error) { cause = error; tx.abort(); }
+      };
+      tx.oncomplete = () => resolve(change ? changed : writing ? value : request.result);
+      tx.onabort = () => reject(cause || tx.error || Error('瀏覽器無法儲存資料'));
+    }));
+  }
+
+  function codeParts(value) {
+    const [prefix, key, read, write, ...rest] = value.trim().split('.');
+    const valid = part => /^[A-Za-z0-9_-]{43}$/.test(part || '');
+    if (prefix !== keyPrefix || !valid(key) || !valid(read) || (write !== undefined && !valid(write)) || rest.length) {
+      throw Error('配對碼格式不正確');
+    }
+    return { key, read, write };
+  }
+
+  async function request(part, method, options = {}) {
+    const { headers = {}, ...rest } = options;
+    const res = await fetch(endpoint, {
+      method, cache: 'no-store', ...rest,
+      headers: { ...headers, Authorization: 'Bearer ' + (method === 'PUT' ? part.write : part.read) },
+    });
+    if (res.ok || (method !== 'PUT' && [304, 404].includes(res.status))) return res;
+    const error = res.status === 401 ? '配對碼無法通過驗證' :
+      res.status === 413 ? '同步檔案超過容量上限' :
+      res.status === 503 ? '私人雲端儲存暫時無法連線' : '同步請求失敗（HTTP ' + res.status + '）';
+    throw Error(error);
+  }
+
+  function descriptor(res) {
+    const revision = res.headers.get('X-Sync-Revision');
+    const updated = Number(res.headers.get('X-Sync-Updated'));
+    if (!revision || !Number.isSafeInteger(updated) || updated <= 0) throw Error('未取得有效的雲端版本');
+    return { revision, updated };
+  }
+
+  async function encryptionKey(code, operation) {
+    const bytes = Uint8Array.from(atob(code.replaceAll('-', '+').replaceAll('_', '/') + '='), c => c.charCodeAt(0));
+    return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, [operation]);
+  }
+
+  async function pack(data, code) {
+    const nonce = crypto.getRandomValues(new Uint8Array(12));
+    const zipped = await new Response(new Blob([encoder.encode(JSON.stringify(data))]).stream()
+      .pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+    const key = await encryptionKey(code, 'encrypt');
+    const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, zipped);
+    return new Blob([new Uint8Array([1]), nonce, encrypted], { type: 'application/octet-stream' });
+  }
+
+  async function unpack(buffer, code) {
+    const bytes = new Uint8Array(buffer);
+    if (bytes[0] !== 1 || bytes.length < 30) throw Error('雲端備份格式不正確');
+    const key = await encryptionKey(code, 'decrypt');
+    const zipped = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(1, 13) }, key, bytes.slice(13));
+    const clear = await new Response(new Blob([zipped]).stream()
+      .pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const data = JSON.parse(decoder.decode(clear));
+    if (!data || typeof data !== 'object' || Array.isArray(data) ||
+        Object.entries(data).some(([code, stock]) => !/^[1-9]\d{3}$/.test(code) || typeof stock?.name !== 'string' || !Array.isArray(stock.rows))) {
+      throw Error('雲端備份內容不正確');
+    }
+    return data;
+  }
+
+  const profile = () => store('private-profile');
+  const cached = () => store('private-history');
+  let pendingRead;
+  async function pull() {
+    const config = await profile();
+    if (!config) return null;
+    if (pendingRead) return pendingRead;
+    pendingRead = (async () => {
+      const previous = await cached();
+      const res = await request(config, 'GET', {
+        headers: previous?.revision ? { 'If-None-Match': '"' + previous.revision + '"' } : {},
+      });
+      if (res.status === 304 || res.status === 404) return previous ?? null;
+      const version = descriptor(res);
+      if (previous?.updated >= version.updated) return previous;
+      const data = await unpack(await res.arrayBuffer(), config.key);
+      const latest = await cached();
+      if (latest?.updated >= version.updated) return latest;
+      return store('private-history', { ...version, data });
+    })();
+    try { return await pendingRead; }
+    finally { pendingRead = null; }
+  }
+
+  async function link(code) {
+    const config = codeParts(code);
+    const res = await request(config, 'GET');
+    if (res.status !== 404) {
+      const version = descriptor(res);
+      const data = await unpack(await res.arrayBuffer(), config.key);
+      const last = await cached();
+      if (!last || last.updated < version.updated) await store('private-history', { ...version, data });
+    }
+    await store('private-profile', config);
+    return config;
+  }
+
+  async function publish() {
+    const config = await profile();
+    if (!config?.write) throw Error('此裝置使用唯讀手機配對碼');
+    const send = async () => {
+      const local = await store('history') ?? JSON.parse(localStorage.getItem('fcr-real-v1') || '{}');
+      const data = Object.fromEntries(Object.entries(local).filter(([code, stock]) => /^[1-9]\d{3}$/.test(code) && stock.rows?.length));
+      if (!Object.keys(data).length) throw Error('這台裝置的本機上市資料是空的');
+      return saveSnapshot(config, data);
+    };
+    return navigator.locks ? navigator.locks.request('fcr-private-publish', send) : send();
+  }
+
+  async function saveSnapshot(config, data) {
+    const res = await request(config, 'PUT', { body: await pack(data, config.key) });
+    return store('private-history', { ...descriptor(res), data });
+  }
+
+  const cleanupCode = '1303';
+  const cleanupBefore = '2026-06-08';
+  const cleanupFields = ['date', 'open', 'high', 'low', 'close', 'volume', 'amount', 'foreignBuy', 'foreignSell'];
+  const cleanupRows = data => data?.[cleanupCode]?.rows.filter(row => row.date < cleanupBefore) ?? [];
+  const localHistory = async () => await store('history') ?? JSON.parse(localStorage.getItem('fcr-real-v1') || '{}');
+
+  async function remoteSnapshot(config) {
+    const res = await request(config, 'GET');
+    if (res.status === 404) throw Error('找不到私人雲端資料');
+    return { ...descriptor(res), data: await unpack(await res.arrayBuffer(), config.key) };
+  }
+
+  function cleanupBackup(backupText) {
+    const [header, ...lines] = backupText.trim().split(/\r?\n/);
+    if (header !== 'date,code,name,open,high,low,close,volume,amount,foreignBuy,foreignSell') throw Error('備份欄位不符');
+    const limit = new Map();
+    for (const line of lines) {
+      const [date,code,name,...values] = line.split(',');
+      if (code !== cleanupCode || name !== '南亞' || !/^2026-\d{2}-\d{2}$/.test(date) ||
+          date >= cleanupBefore || values.length !== 8 || values.some(value => !value || !Number.isFinite(Number(value))) ||
+          limit.has(date)) throw Error('備份範圍或內容不符');
+      limit.set(date, values.map(Number));
+    }
+    if (limit.size !== 31) throw Error('備份應包含 31 筆資料');
+    return limit;
+  }
+
+  function verifyCleanupBackup(rows, backup) {
+    if (rows.length === 0) return;
+    if (rows.length !== backup.size || rows.some(row => {
+      const values = backup.get(row.date);
+      return !values || Object.keys(row).some(key => !cleanupFields.includes(key)) ||
+        cleanupFields.slice(1).some((key,index) => row[key] !== values[index]);
+    })) throw Error('備份與現有紀錄不一致，資料尚未刪除');
+  }
+
+  function withoutEarlyNanya(data, backup) {
+    const rows = cleanupRows(data);
+    verifyCleanupBackup(rows, backup);
+    if (!rows.length) return data;
+    const stock = data[cleanupCode];
+    return { ...data, [cleanupCode]: { ...stock, rows: stock.rows.filter(row => row.date >= cleanupBefore) } };
+  }
+
+  async function cleanupNanya(backupText) {
+    const config = await profile();
+    if (!config?.write) throw Error('只有已配對的發布電腦可以移除資料');
+    const backup = cleanupBackup(backupText);
+    const remove = async () => {
+      const before = await localHistory();
+      const remote = await remoteSnapshot(config);
+      const updated = withoutEarlyNanya(remote.data, backup);
+      verifyCleanupBackup(cleanupRows(before), backup);
+      if (!before[cleanupCode]?.rows.some(row => row.date === cleanupBefore) ||
+          !remote.data[cleanupCode]?.rows.some(row => row.date === cleanupBefore)) {
+        throw Error('找不到應保留的 6/8 紀錄，資料尚未刪除');
+      }
+      if (cleanupRows(before).length) await store('history', undefined, current => withoutEarlyNanya(current ?? before, backup));
+      if (updated !== remote.data) await saveSnapshot(config, updated);
+      return { localRemoved:cleanupRows(before).length, cloudRemoved:cleanupRows(remote.data).length };
+    };
+    return navigator.locks ? navigator.locks.request('fcr-private-publish', remove) : remove();
+  }
+
+  async function checkNanyaCleanup() {
+    const config = await profile();
+    if (!config?.write) throw Error('只有已配對的發布電腦可以核對');
+    const local = await localHistory(), remote = await remoteSnapshot(config);
+    return {
+      local: cleanupRows(local).length, cloud: cleanupRows(remote.data).length,
+      preserved: [local,remote.data].every(data => data[cleanupCode]?.rows.some(row=>row.date===cleanupBefore)),
+    };
+  }
+
+  function summary(snapshot) {
+    if (!snapshot) return '尚未收到私人上市資料';
+    const stocks = Object.values(snapshot.data);
+    let asof = '', rows = 0;
+    for (const stock of stocks) {
+      const last = stock.rows.at(-1);
+      if (last?.date > asof) asof = last.date;
+      rows += stock.rows.length;
+    }
+    const time = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'medium' }).format(snapshot.updated);
+    return '私人上市 ' + asof + ' · ' + stocks.length + ' 檔、' + rows + ' 筆 · 同步 ' + time;
+  }
+
+  globalThis.PrivateListedSync = {
+    profile, cached, pull, link, publish, summary, pack, unpack, cleanupNanya, checkNanyaCleanup,
+    readCode: config => [keyPrefix, config.key, config.read].join('.'),
+  };
+})();
+
+const element = id => document.getElementById(id);
+const sync = PrivateListedSync;
+
+async function update(snapshot) {
+  const config = await sync.profile();
+  element('role').textContent = config ? config.write ? '已配對 · 可從這台電腦發布' : '已配對 · 唯讀裝置' : '尚未配對';
+  element('push').hidden = !config?.write;
+  element('show').hidden = !config?.write;
+  element('cleanupPanel').hidden = !config?.write;
+  element('pull').hidden = !config;
+  const cached = snapshot ?? await sync.cached();
+  element('openRanking').hidden = !config || !cached;
+  element('syncStatus').textContent = config ? sync.summary(cached) : '';
+}
+
+function handle(button, action) {
+  return async event => {
+    event?.preventDefault();
+    if (button.disabled) return;
+    button.disabled = true;
+    element('syncStatus').textContent = '處理中…';
+    try { await update(await action()); }
+    catch (error) { element('syncStatus').textContent = error.message; }
+    finally { button.disabled = false; }
+  };
+}
+
+element('pair').addEventListener('submit', handle(element('pair').querySelector('button'), async () => {
+  const file = element('keyFile').files[0];
+  const code = file ? await file.text() : element('code').value;
+  await sync.link(code);
+  element('pair').reset();
+  element('readCode').value = '';
+  element('readPanel').hidden = true;
+  return sync.pull();
+}));
+element('push').onclick = handle(element('push'), () => sync.publish());
+element('pull').onclick = handle(element('pull'), () => sync.pull());
+element('show').onclick = async () => {
+  const config = await sync.profile();
+  if (!config?.write) return;
+  element('readCode').value = sync.readCode(config);
+  element('readPanel').hidden = false;
+  element('readCode').select();
+};
+async function start() {
+  await update();
+  if (await sync.profile()) await update(await sync.pull());
+}
+start().catch(error => element('syncStatus').textContent = error.message);
+
+
+function cleanupAction(button, action) {
+  element(button).onclick = async () => {
+    const control = element(button), status = element('cleanupStatus');
+    control.disabled = true;
+    status.textContent = '核對中…';
+    try { await action(status); }
+    catch (error) { status.textContent = error.message; }
+    finally { control.disabled = false; }
+  };
+}
+cleanupAction('cleanupConfirm', async status => {
+  const file = element('cleanupBackup').files[0];
+  if (!file) throw Error('請先選擇刪除前備份 CSV');
+  const result = await sync.cleanupNanya(await file.text());
+  status.textContent = '已移除：本機 '+result.localRemoved+' 筆，私人雲端 '+result.cloudRemoved+' 筆。';
+});
+cleanupAction('cleanupCheck', async status => {
+  const result = await sync.checkNanyaCleanup();
+  status.textContent = '6/8 以前：本機 '+result.local+' 筆，私人雲端 '+result.cloud+' 筆。'+(result.preserved?'兩處都保留 6/8。':'6/8 資料尚未確認。');
+});
+
+</script>
+</body>
+</html>
