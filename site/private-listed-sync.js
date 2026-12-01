@@ -1,11 +1,12 @@
 (() => {
   const endpoint = '/api/private-listed-sync';
   const keyPrefix = 'FCR1';
+  const retainedTradingDays = 130;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let connection;
 
-  function store(key, value) {
+  function store(key, value, change) {
     connection ??= new Promise((resolve, reject) => {
       const request = indexedDB.open('fcr-market-data', 1);
       request.onupgradeneeded = () => request.result.createObjectStore('local');
@@ -16,9 +17,14 @@
       const writing = arguments.length > 1;
       const tx = db.transaction('local', writing ? 'readwrite' : 'readonly');
       const local = tx.objectStore('local');
-      const request = writing ? local.put(value, key) : local.get(key);
-      tx.oncomplete = () => resolve(writing ? value : request.result);
-      tx.onabort = () => reject(tx.error || Error('瀏覽器無法儲存資料'));
+      const request = writing && !change ? local.put(value, key) : local.get(key);
+      let changed, cause;
+      if (change) request.onsuccess = () => {
+        try { changed = change(request.result); local.put(changed, key); }
+        catch (error) { cause = error; tx.abort(); }
+      };
+      tx.oncomplete = () => resolve(change ? changed : writing ? value : request.result);
+      tx.onabort = () => reject(cause || tx.error || Error('瀏覽器無法儲存資料'));
     }));
   }
 
@@ -122,13 +128,42 @@
     if (!config?.write) throw Error('此裝置使用唯讀手機配對碼');
     const send = async () => {
       const local = await store('history') ?? JSON.parse(localStorage.getItem('fcr-real-v1') || '{}');
-      const data = Object.fromEntries(Object.entries(local).filter(([code, stock]) => /^[1-9]\d{3}$/.test(code) && stock.rows?.length));
-      if (!Object.keys(data).length) throw Error('這台裝置的本機上市資料是空的');
-      const res = await request(config, 'PUT', { body: await pack(data, config.key) });
-      const snapshot = { ...descriptor(res), data };
-      return store('private-history', snapshot);
+      const listed = Object.fromEntries(Object.entries(local).filter(([code, stock]) => isListed(code) && stock.rows?.length));
+      const dates = tradingDates(listed);
+      if (!dates.length) throw Error('這台裝置的本機上市資料是空的');
+      const cutoff = dates.length > retainedTradingDays ? dates.at(-retainedTradingDays) : null;
+      const data = cutoff ? keepFrom(listed, cutoff) : listed;
+      const snapshot = await saveSnapshot(config, data);
+      if (cutoff) await store('history', undefined, current => keepFrom(current ?? local, cutoff));
+      return snapshot;
     };
     return navigator.locks ? navigator.locks.request('fcr-private-publish', send) : send();
+  }
+
+  const isListed = code => /^[1-9]\d{3}$/.test(code);
+
+  function tradingDates(data) {
+    const dates = new Set();
+    for (const stock of Object.values(data)) {
+      for (const { date } of stock.rows) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error('上市交易日期格式不正確');
+        dates.add(date);
+      }
+    }
+    return [...dates].sort();
+  }
+
+  function keepFrom(data, cutoff) {
+    return Object.fromEntries(Object.entries(data).flatMap(([code, stock]) => {
+      if (!isListed(code) || !stock.rows?.length) return [[code, stock]];
+      const rows = stock.rows.filter(row => row.date >= cutoff);
+      return rows.length ? [[code, { ...stock, rows }]] : [];
+    }));
+  }
+
+  async function saveSnapshot(config, data) {
+    const res = await request(config, 'PUT', { body: await pack(data, config.key) });
+    return store('private-history', { ...descriptor(res), data });
   }
 
   function summary(snapshot) {
@@ -141,7 +176,8 @@
       rows += stock.rows.length;
     }
     const time = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'medium' }).format(snapshot.updated);
-    return '私人上市 ' + asof + ' · ' + stocks.length + ' 檔、' + rows + ' 筆 · 同步 ' + time;
+    return '私人上市 ' + asof + ' · ' + stocks.length + ' 檔、' + rows + ' 筆 · ' +
+      tradingDates(snapshot.data).length + ' 個交易日（最多保留 ' + retainedTradingDays + ' 日） · 同步 ' + time;
   }
 
   globalThis.PrivateListedSync = {
