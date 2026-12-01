@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>私人上市同步 · 外資成本雷達</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#080f18;color:#edf3fa}
+main{width:min(38rem,calc(100% - 2rem));margin:3rem auto}
+section{padding:1.25rem;border:1px solid #24364a;border-radius:1rem;background:#111c29}
+h1{font-size:1.65rem}p{color:#9aacc2;line-height:1.6}
+button,input,textarea{font:inherit;color:inherit}button{background:#164656;border:1px solid #287c8c;border-radius:.55rem;padding:.55rem .8rem;cursor:pointer}
+textarea{box-sizing:border-box;width:100%;min-height:5rem;background:#0e1724;border:1px solid #24364a;border-radius:.55rem;padding:.6rem;overflow-wrap:anywhere}
+.actions{display:flex;gap:.55rem;flex-wrap:wrap;margin:1rem 0}a{color:#57d7e6}
+#syncStatus{min-height:1.5rem;color:#edf3fa}
+</style>
+<script src="/private-listed-sync.js" defer></script>
+<script src="/private-sync-page.js" defer></script>
+</head>
+<body>
+<main>
+<a href="/">← 外資成本雷達</a>
+<h1>私人上市同步</h1>
+<section>
+<p id="role">確認配對狀態中…</p>
+<form id="pair">
+<label for="code">配對碼</label>
+<textarea id="code" spellcheck="false" autocomplete="off"></textarea>
+<div class="actions"><label>或選擇電腦配對檔 <input id="keyFile" type="file" accept=".txt,text/plain"></label></div>
+<button type="submit">驗證並配對此裝置</button>
+</form>
+<div class="actions">
+<button id="push" type="button" hidden>加密上傳本機上市資料</button>
+<button id="pull" type="button" hidden>重新同步</button>
+<button id="show" type="button" hidden>顯示手機配對碼</button>
+</div>
+<div id="readPanel" hidden><label for="readCode">手機配對碼（唯讀）</label><textarea id="readCode" readonly spellcheck="false"></textarea></div>
+<p id="syncStatus" role="status"></p>
+<a id="openRanking" href="/?private=1" hidden>開啟私人上市排行</a>
+</section>
+</main>
+</body>
+</html>

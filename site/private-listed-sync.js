@@ -1,0 +1,151 @@
+(() => {
+  const endpoint = '/api/private-listed-sync';
+  const keyPrefix = 'FCR1';
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let connection;
+
+  function store(key, value) {
+    connection ??= new Promise((resolve, reject) => {
+      const request = indexedDB.open('fcr-market-data', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    return connection.then(db => new Promise((resolve, reject) => {
+      const writing = arguments.length > 1;
+      const tx = db.transaction('local', writing ? 'readwrite' : 'readonly');
+      const local = tx.objectStore('local');
+      const request = writing ? local.put(value, key) : local.get(key);
+      tx.oncomplete = () => resolve(writing ? value : request.result);
+      tx.onabort = () => reject(tx.error || Error('瀏覽器無法儲存資料'));
+    }));
+  }
+
+  function codeParts(value) {
+    const [prefix, key, read, write, ...rest] = value.trim().split('.');
+    const valid = part => /^[A-Za-z0-9_-]{43}$/.test(part || '');
+    if (prefix !== keyPrefix || !valid(key) || !valid(read) || (write !== undefined && !valid(write)) || rest.length) {
+      throw Error('配對碼格式不正確');
+    }
+    return { key, read, write };
+  }
+
+  async function request(part, method, options = {}) {
+    const { headers = {}, ...rest } = options;
+    const res = await fetch(endpoint, {
+      method, cache: 'no-store', ...rest,
+      headers: { ...headers, Authorization: 'Bearer ' + (method === 'PUT' ? part.write : part.read) },
+    });
+    if (res.ok || (method !== 'PUT' && [304, 404].includes(res.status))) return res;
+    const error = res.status === 401 ? '配對碼無法通過驗證' :
+      res.status === 413 ? '同步檔案超過容量上限' :
+      res.status === 503 ? '私人雲端儲存暫時無法連線' : '同步請求失敗（HTTP ' + res.status + '）';
+    throw Error(error);
+  }
+
+  function descriptor(res) {
+    const revision = res.headers.get('X-Sync-Revision');
+    const updated = Number(res.headers.get('X-Sync-Updated'));
+    if (!revision || !Number.isSafeInteger(updated) || updated <= 0) throw Error('未取得有效的雲端版本');
+    return { revision, updated };
+  }
+
+  async function encryptionKey(code, operation) {
+    const bytes = Uint8Array.from(atob(code.replaceAll('-', '+').replaceAll('_', '/') + '='), c => c.charCodeAt(0));
+    return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, [operation]);
+  }
+
+  async function pack(data, code) {
+    const nonce = crypto.getRandomValues(new Uint8Array(12));
+    const zipped = await new Response(new Blob([encoder.encode(JSON.stringify(data))]).stream()
+      .pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+    const key = await encryptionKey(code, 'encrypt');
+    const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, zipped);
+    return new Blob([new Uint8Array([1]), nonce, encrypted], { type: 'application/octet-stream' });
+  }
+
+  async function unpack(buffer, code) {
+    const bytes = new Uint8Array(buffer);
+    if (bytes[0] !== 1 || bytes.length < 30) throw Error('雲端備份格式不正確');
+    const key = await encryptionKey(code, 'decrypt');
+    const zipped = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(1, 13) }, key, bytes.slice(13));
+    const clear = await new Response(new Blob([zipped]).stream()
+      .pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const data = JSON.parse(decoder.decode(clear));
+    if (!data || typeof data !== 'object' || Array.isArray(data) ||
+        Object.entries(data).some(([code, stock]) => !/^[1-9]\d{3}$/.test(code) || typeof stock?.name !== 'string' || !Array.isArray(stock.rows))) {
+      throw Error('雲端備份內容不正確');
+    }
+    return data;
+  }
+
+  const profile = () => store('private-profile');
+  const cached = () => store('private-history');
+  let pendingRead;
+  async function pull() {
+    const config = await profile();
+    if (!config) return null;
+    if (pendingRead) return pendingRead;
+    pendingRead = (async () => {
+      const previous = await cached();
+      const res = await request(config, 'GET', {
+        headers: previous?.revision ? { 'If-None-Match': '"' + previous.revision + '"' } : {},
+      });
+      if (res.status === 304 || res.status === 404) return previous ?? null;
+      const version = descriptor(res);
+      if (previous?.updated >= version.updated) return previous;
+      const data = await unpack(await res.arrayBuffer(), config.key);
+      const latest = await cached();
+      if (latest?.updated >= version.updated) return latest;
+      return store('private-history', { ...version, data });
+    })();
+    try { return await pendingRead; }
+    finally { pendingRead = null; }
+  }
+
+  async function link(code) {
+    const config = codeParts(code);
+    const res = await request(config, 'GET');
+    if (res.status !== 404) {
+      const version = descriptor(res);
+      const data = await unpack(await res.arrayBuffer(), config.key);
+      const last = await cached();
+      if (!last || last.updated < version.updated) await store('private-history', { ...version, data });
+    }
+    await store('private-profile', config);
+    return config;
+  }
+
+  async function publish() {
+    const config = await profile();
+    if (!config?.write) throw Error('此裝置使用唯讀手機配對碼');
+    const send = async () => {
+      const local = await store('history') ?? JSON.parse(localStorage.getItem('fcr-real-v1') || '{}');
+      const data = Object.fromEntries(Object.entries(local).filter(([code, stock]) => /^[1-9]\d{3}$/.test(code) && stock.rows?.length));
+      if (!Object.keys(data).length) throw Error('這台裝置的本機上市資料是空的');
+      const res = await request(config, 'PUT', { body: await pack(data, config.key) });
+      const snapshot = { ...descriptor(res), data };
+      return store('private-history', snapshot);
+    };
+    return navigator.locks ? navigator.locks.request('fcr-private-publish', send) : send();
+  }
+
+  function summary(snapshot) {
+    if (!snapshot) return '尚未收到私人上市資料';
+    const stocks = Object.values(snapshot.data);
+    let asof = '', rows = 0;
+    for (const stock of stocks) {
+      const last = stock.rows.at(-1);
+      if (last?.date > asof) asof = last.date;
+      rows += stock.rows.length;
+    }
+    const time = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'medium' }).format(snapshot.updated);
+    return '私人上市 ' + asof + ' · ' + stocks.length + ' 檔、' + rows + ' 筆 · 同步 ' + time;
+  }
+
+  globalThis.PrivateListedSync = {
+    profile, cached, pull, link, publish, summary, pack, unpack,
+    readCode: config => [keyPrefix, config.key, config.read].join('.'),
+  };
+})();
