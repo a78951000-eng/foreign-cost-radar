@@ -1,7 +1,7 @@
 (() => {
   const endpoint = '/api/private-listed-sync';
   const keyPrefix = 'FCR1';
-  const retainedTradingDays = 130;
+  const retainedTradingDays = 150;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let connection;
