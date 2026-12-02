@@ -1,0 +1,43 @@
+name: Private five-year inventory archive
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: fcr-private-inventory-archive-v1
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      INVENTORY_ARCHIVE_TOKEN: ${{ secrets.INVENTORY_ARCHIVE_TOKEN }}
+    steps:
+      - name: Check private archive authorization
+        id: authorization
+        shell: bash
+        run: |
+          if [[ -z "$INVENTORY_ARCHIVE_TOKEN" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Private archive authorization has not been configured."
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then exit 1; fi
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.authorization.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: steps.authorization.outputs.ready == 'true'
+        with:
+          python-version: '3.12'
+      - name: Test and run one private archive batch
+        if: steps.authorization.outputs.ready == 'true'
+        shell: bash
+        run: |
+          python -m pip install 'cryptography==50.0.2'
+          python -m unittest discover -s scripts -p 'test_inventory*.py'
+          python scripts/inventory_batch.py
