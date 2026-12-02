@@ -16,28 +16,44 @@ async function authorized(request, permission) {
   return difference === 0;
 }
 
+async function authorizedArchive(request, secret) {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(secret || '')) return false;
+  const candidate = request.headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
+  if (!candidate) return false;
+  let diff = 0;
+  for (let i = 0; i < secret.length; i++) diff |= secret.charCodeAt(i) ^ candidate.charCodeAt(i);
+  return diff === 0;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname !== '/api/private-listed-sync') return env.ASSETS.fetch(request);
     const kind = url.searchParams.get('dataset');
-    if (kind !== null && kind !== 'inventory') return response(404, null);
-    const vaultKey = kind === 'inventory' ? 'listed-inventory-pilot-v1' : 'listed-history-v1';
+    const archive = kind === 'inventory-archive';
+    if (kind !== null && kind !== 'inventory' && !archive) return response(404, null);
+    const group = url.searchParams.get('group');
+    if (archive && !/^(?:0[0-9]|1[0-9]|2[0-3])$/.test(group ?? '')) return response(404, null);
+    const vaultKey = archive ? 'listed-inventory-archive-v1:' + group :
+      kind === 'inventory' ? 'listed-inventory-pilot-v1' : 'listed-history-v1';
     const method = request.method;
     if (!['GET', 'HEAD', 'PUT'].includes(method)) return response(405, 'Method not allowed', { Allow: 'GET, HEAD, PUT' });
     const origin = request.headers.get('Origin');
     if (origin && origin !== url.origin) return response(403, 'Origin denied');
-    if (!await authorized(request, method === 'PUT' ? 'write' : 'read')) return response(401, 'Invalid pairing code');
+    if (archive ? !await authorizedArchive(request, env.INVENTORY_ARCHIVE_TOKEN) :
+        !await authorized(request, method === 'PUT' ? 'write' : 'read')) return response(401, 'Invalid pairing code');
     if (!env.PRIVATE_LISTED_SYNC) return response(503, 'Private storage unavailable');
     try {
       if (method === 'PUT') {
         const size = Number(request.headers.get('Content-Length'));
         if (!Number.isSafeInteger(size) || size < 30 || size > maxBytes) return response(413, 'Invalid encrypted snapshot size');
         const body = await request.arrayBuffer();
-        if (body.byteLength !== size || new Uint8Array(body)[0] !== 1) return response(400, 'Invalid encrypted snapshot format');
+        if (body.byteLength !== size || new Uint8Array(body)[0] !== (archive ? 2 : 1)) return response(400, 'Invalid encrypted snapshot format');
+        const progress = archive ? request.headers.get('X-Archive-Progress') : null;
+        if (archive && !/^\d{4}-\d{2}-\d{2}\/[1-9]\d{0,2}$/.test(progress ?? '')) return response(400, 'Invalid archive progress');
         const updated = Date.now();
         const revision = crypto.randomUUID();
-        await env.PRIVATE_LISTED_SYNC.put(vaultKey, body, { metadata: { updated, revision } });
+        await env.PRIVATE_LISTED_SYNC.put(vaultKey, body, { metadata: { updated, revision, ...(archive ? { progress } : {}) } });
         return response(204, null, { 'X-Sync-Revision': revision, 'X-Sync-Updated': String(updated) });
       }
       const { value, metadata } = await env.PRIVATE_LISTED_SYNC.getWithMetadata(vaultKey, { type: 'stream' });
@@ -46,6 +62,7 @@ export default {
         await value.cancel();
         return response(method === 'HEAD' ? 200 : 304, null, {
           ETag: '"' + metadata.revision + '"', 'X-Sync-Revision': metadata.revision, 'X-Sync-Updated': String(metadata.updated),
+          ...(archive ? {'X-Archive-Progress':metadata.progress} : {}),
         });
       }
       return response(200, value, {
