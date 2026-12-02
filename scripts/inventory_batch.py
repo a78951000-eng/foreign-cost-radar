@@ -1,0 +1,210 @@
+"""Run one time-bounded batch with encrypted, shard-isolated SQLite checkpoints."""
+from contextlib import closing
+from datetime import datetime, timedelta
+import base64
+import gzip
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+from tempfile import TemporaryDirectory
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
+
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+from inventory import START, FEEDS, DownloadPaused, dataset_rows, db_at, issuer_directory, normalise
+
+GROUPS = 24
+BOOTSTRAP_END = "2026-12-01"
+HOST = "https://foreign-cost-radar.pages.dev/api/private-listed-sync"
+MAX_BYTES = 16 * 1024 * 1024
+
+
+class Archive:
+    def __init__(self, token):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+            raise ValueError("INVENTORY_ARCHIVE_TOKEN 格式錯誤")
+        self.token = token
+        key = HKDF(algorithm=hashes.SHA256(),length=32,salt=None,
+                   info=b"fcr/inventory/archive/v1").derive(base64.urlsafe_b64decode(token+"="))
+        self.cipher = AESGCM(key)
+
+    def request(self, group, method, body=None, progress=None):
+        headers = {"Authorization": "Bearer " + self.token, "Cache-Control": "no-store"}
+        if progress is not None:
+            headers["Content-Type"] = "application/octet-stream"
+            headers["X-Archive-Progress"] = progress
+        url = f"{HOST}?dataset=inventory-archive&group={group:02}"
+        request = Request(url, data=body, headers=headers, method=method)
+        for attempt in range(3):
+            try:
+                with urlopen(request, timeout=45) as response:
+                    return response.headers, response.read(MAX_BYTES + 1)
+            except HTTPError as error:
+                if error.code == 404 and method != "PUT":
+                    return {}, b""
+                if error.code in {401,403,404,413,503} or attempt == 2:
+                    raise RuntimeError(f"私人回補儲存 {method} HTTP {error.code}") from None
+            except (TimeoutError, OSError):
+                if attempt == 2:
+                    raise RuntimeError(f"私人回補儲存 {method} 連線失敗") from None
+            time.sleep(2 ** (attempt+1))
+
+    def open(self, group, path):
+        _, blob = self.request(group,"GET")
+        if not blob:
+            return
+        if len(blob)>MAX_BYTES or len(blob)<30 or blob[0]!=2:
+            raise ValueError("無法辨識歷史回補存檔")
+        compressed = self.cipher.decrypt(blob[1:13],blob[13:],f"group:{group:02}".encode())
+        path.write_bytes(gzip.decompress(compressed))
+
+    def save(self, group, db, path, progress):
+        with closing(sqlite3.connect(path)) as snapshot:
+            db.backup(snapshot)
+            result = snapshot.execute("PRAGMA quick_check").fetchone()[0]
+            if result != "ok":
+                raise ValueError("SQLite 存檔未通過完整性檢查")
+        nonce = os.urandom(12)
+        blob = b"\x02"+nonce+self.cipher.encrypt(
+            nonce,gzip.compress(path.read_bytes()),f"group:{group:02}".encode())
+        if len(blob)>MAX_BYTES:
+            raise ValueError("本批加密存檔超過容量上限")
+        self.request(group,"PUT",blob,progress)
+
+
+def progress_table(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS backfill_progress(
+        ticker TEXT PRIMARY KEY, name TEXT NOT NULL, listed TEXT NOT NULL,
+        through_day TEXT, attempted_at TEXT NOT NULL DEFAULT ''
+    )""")
+    db.commit()
+
+
+def choose_group(archive, directory, target):
+    groups = [[] for _ in range(GROUPS)]
+    for code in sorted(directory):
+        groups[int(code)%GROUPS].append(code)
+    pending = []
+    for group,codes in enumerate(groups):
+        if not codes:
+            continue
+        headers,_ = archive.request(group,"HEAD")
+        raw = headers.get("X-Archive-Progress","")
+        through,sep,count = raw.partition("/")
+        if not sep or through<target or count!=str(len(codes)):
+            pending.append((int(headers.get("X-Sync-Updated","0")),group,codes))
+    if pending:
+        _,group,codes = min(pending)
+        return group,codes
+    return None
+
+
+def latest_ready_day(deadline):
+    now = datetime.now(ZoneInfo("Asia/Taipei"))
+    cutoff = now.date() if now.hour>=22 else now.date()-timedelta(days=1)
+    if cutoff.isoformat()<=BOOTSTRAP_END:
+        return BOOTSTRAP_END
+    with closing(db_at(":memory:")) as db:
+        candidates = sorted({row["date"] for row in dataset_rows(
+            db,"TaiwanStockTradingDate",deadline=deadline) if BOOTSTRAP_END<row["date"]<=cutoff.isoformat()})
+        for day in reversed(candidates[-3:]):
+            holdings = dataset_rows(db,"TaiwanStockShareholding","2330",day,day,deadline=deadline)
+            if any(row.get("date")==day for row in holdings):
+                return day
+    return BOOTSTRAP_END
+
+
+def process_group(archive, group, codes, directory, target, deadline):
+    with TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        active = base/"active.sqlite"
+        archive.open(group,active)
+        with closing(db_at(active)) as db:
+            progress_table(db)
+            with db:
+                db.executemany("""INSERT INTO backfill_progress(ticker,name,listed)
+                    VALUES (?,?,?) ON CONFLICT(ticker) DO UPDATE SET name=excluded.name,listed=excluded.listed""",
+                    ((code,*directory[code]) for code in codes))
+            requested = set(codes)
+            queue = [(code,listed,through) for code,listed,through in db.execute("""
+                SELECT ticker,listed,through_day FROM backfill_progress
+                WHERE through_day IS NULL OR through_day<? ORDER BY attempted_at,ticker
+                """,(target,)) if code in requested]
+            failures = 0
+            def checkpoint():
+                dates = {code:day for code,day in db.execute("SELECT ticker,through_day FROM backfill_progress")}
+                oldest = min(dates.get(code) or "0000-00-00" for code in codes)
+                done = sum((dates.get(code) or "")>=target for code in codes)
+                archive.save(group,db,base/"checkpoint.sqlite",f"{oldest}/{len(codes)}")
+                print(json.dumps({"group":group,"downloadedThrough":oldest,"target":target,
+                                  "ready":done,"symbols":len(codes),"deferred":failures},ensure_ascii=False),flush=True)
+            try:
+                for i,(code,listed,through) in enumerate(queue):
+                    if i and i%12==0:
+                        checkpoint()
+                    with db:
+                        db.execute("UPDATE backfill_progress SET attempted_at=? WHERE ticker=?",
+                                   (datetime.now(ZoneInfo("UTC")).isoformat(),code))
+                    start = max(START,listed)
+                    if through:
+                        start=max(start,(datetime.fromisoformat(through).date()+timedelta(days=1)).isoformat())
+                    if start>target:
+                        with db:
+                            db.execute("UPDATE backfill_progress SET through_day=? WHERE ticker=?",(target,code))
+                        continue
+                    try:
+                        downloads = [dataset_rows(db,feed,code,start,target,deadline=deadline) for feed in FEEDS]
+                        if (not through and not downloads[0]) or (downloads[0] and any(not rows for rows in downloads[1:3])):
+                            with db:
+                                db.execute("DELETE FROM request WHERE ticker=? AND start=? AND end=? AND row_count=0",(code,start,target))
+                            failures += 1
+                            print(f"{code} 核心報表未齊，本次稍後補抓",flush=True)
+                            continue
+                        normalise(db,code,start,target,downloads)
+                        with db:
+                            db.execute("UPDATE backfill_progress SET through_day=? WHERE ticker=?",(target,code))
+                            db.execute("DELETE FROM request WHERE ticker=? AND dataset IN (?,?,?)",(code,*FEEDS[:3]))
+                    except DownloadPaused:
+                        raise
+                    except (ValueError, KeyError, RuntimeError) as error:
+                        failures += 1
+                        print(f"{code} 個股資料暫緩：{type(error).__name__}",flush=True)
+            except DownloadPaused as pause:
+                print(pause,flush=True)
+            finally:
+                checkpoint()
+
+
+def main():
+    token = os.environ.get("INVENTORY_ARCHIVE_TOKEN")
+    if not token:
+        print("等待專用的 INVENTORY_ARCHIVE_TOKEN 授權")
+        return
+    archive = Archive(token)
+    deadline = time.monotonic()+43*60
+    directory = issuer_directory()
+    target = BOOTSTRAP_END
+    batch = choose_group(archive,directory,target)
+    if batch is None:
+        target = latest_ready_day(deadline)
+        batch = choose_group(archive,directory,target)
+    if batch is None:
+        print("所有分組已取得可用的最新交易日")
+        return
+    process_group(archive,*batch,directory,target,deadline)
+
+
+if __name__=="__main__":
+    try:
+        main()
+    except Exception as error:
+        print(f"回補未完成：{error}",file=sys.stderr)
+        sys.exit(1)

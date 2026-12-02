@@ -23,6 +23,9 @@ FEEDS = ("TaiwanStockPrice", "TaiwanStockInstitutionalInvestorsBuySell",
          "TaiwanStockCapitalReductionReferencePrice")
 ZERO = Decimal(0)
 
+class DownloadPaused(RuntimeError):
+    """Retry the current batch in the next scheduled run."""
+
 
 def db_at(path):
     db = sqlite3.connect(path)
@@ -54,7 +57,7 @@ def db_at(path):
     return db
 
 
-def dataset_rows(db, dataset, ticker="", start="", end="", *, refresh=False):
+def dataset_rows(db, dataset, ticker="", start="", end="", *, refresh=False, deadline=None):
     key = (dataset,ticker,start,end)
     existing = db.execute("SELECT payload FROM request WHERE dataset=? AND ticker=? AND start=? AND end=?", key).fetchone()
     if existing and not refresh:
@@ -70,12 +73,14 @@ def dataset_rows(db, dataset, ticker="", start="", end="", *, refresh=False):
         headers["Authorization"] = f"Bearer {token}"
     request = Request(API + "?" + urlencode(params), headers=headers)
     for attempt in range(3):
+        if deadline is not None and time.monotonic()+60>deadline:
+            raise DownloadPaused("本次下載時段已滿，保留回補進度")
         time.sleep(13)  # <= 277 requests per rolling hour on a single runner
         try:
             with urlopen(request, timeout=40) as response:
                 body = json.load(response)
-            if body.get("status") == 429:
-                raise RuntimeError("FinMind 額度用盡，已保留完成的下載進度")
+            if str(body.get("status")) in {"402","429"}:
+                raise DownloadPaused("FinMind 額度用盡，已保留完成的下載進度")
             if body.get("status") != 200 or not isinstance(body.get("data"), list):
                 raise RuntimeError(f"{dataset} 回應未通過驗證 (狀態 {body.get('status')})")
             rows = body["data"]
@@ -84,8 +89,8 @@ def dataset_rows(db, dataset, ticker="", start="", end="", *, refresh=False):
                            (*key,datetime.now(timezone.utc).isoformat(),len(rows),gzip.compress(json.dumps(rows,ensure_ascii=False).encode())))
             return rows
         except HTTPError as error:
-            if error.code == 429:
-                raise RuntimeError("FinMind 限流，已保留完成的下載進度") from None
+            if error.code in {402,429}:
+                raise DownloadPaused("FinMind 限流，已保留完成的下載進度") from None
             if error.code < 500 or attempt == 2:
                 raise RuntimeError(f"{dataset} HTTP {error.code}") from None
         except (URLError, TimeoutError):
