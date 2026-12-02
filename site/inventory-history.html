@@ -6,25 +6,27 @@
 .distRow{display:grid;grid-template-columns:58px 1fr 66px;align-items:center;gap:8px;margin:8px 0;font-size:12px}.distTrack{height:13px;background:#1c2b3d;border-radius:4px;overflow:hidden}.distTrack i{height:100%;display:block;border-radius:4px}.rankCloseGroup{display:inline-flex;flex-direction:column;align-items:flex-end}.rankPriceValue{font-size:1.45em;font-weight:600;line-height:1.15}.rankDailyChange{display:block;margin-top:3px;font-size:.78em;white-space:nowrap}.cloudSyncBar{margin:10px 0;gap:6px 12px}.rankHolding{color:var(--text)}.rankHistoryHint{display:block;font-size:11px;margin-top:4px;color:#9aacc2}#historyDate{max-width:155px}#backStats{margin:12px 0}#holdingChart{max-height:180px}#quant .formgrid input,#quant .formgrid select{width:100%;min-width:0}#quant .scroll{margin-top:12px}#quant .metric strong{white-space:normal;overflow-wrap:anywhere}#quant .metric span{display:block}#quant .scroll td:nth-child(2){text-align:left}@media(max-width:760px){.nav button{font-size:10px}#quant .rankTitle{font-size:22px}}
 .researchGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;align-items:center}.heatCell{padding:10px 2px;border:1px solid #2a4257;border-radius:6px;text-align:center;font-size:12px;cursor:pointer;color:#eff8ff}.heatCell small{display:block;font-size:10px;color:#e0e8ed}.heatCell:focus{outline:2px solid #51d5e7}.trendLine{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;padding:8px 0;border-bottom:1px solid #263649;font-size:12px}.researchNote{font-size:12px;color:#9aacc2;margin:8px 0}.researchGrid>span{text-align:center;font-size:12px;color:#9aacc2}.riskSvg{width:100%;height:auto;max-height:230px}.subtleBadge{padding:4px 8px;border-radius:5px;background:#183240;color:#61d6e5;font-size:12px}
 #analysis:has(#listedQuote:not(.hidden)) section>.panel:not(:first-child),#analysis:has(#listedQuote:not(.hidden)) .hero,#analysis:has(#listedQuote:not(.hidden)) #metrics{display:none}
-.history-controls{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.history-controls input{max-width:100%}.history-panel canvas{width:100%;height:260px;display:block}.history-panel .white{color:var(--text)}.history-panel td:nth-child(2),.history-panel th:nth-child(2){text-align:left}.history-panel .cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}.history-panel .metric strong{white-space:normal}.legend-line{color:var(--cyan)}.legend-close{color:var(--yellow)}
+.history-controls{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.history-controls[hidden]{display:none}.history-controls input{max-width:100%}.history-panel canvas{width:100%;height:260px;display:block}.history-panel .white{color:var(--text)}.history-panel td:nth-child(2),.history-panel th:nth-child(2){text-align:left}.history-panel .cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}.history-panel .metric strong{white-space:normal}.legend-line{color:var(--cyan)}.legend-close{color:var(--yellow)}
 </style></head><body>
 <header><div class="top"><div class="brand"><span class="logo" aria-hidden="true">◉</span><div><b>外資成本雷達</b><br><small>持股成本歷史預覽</small></div></div><a href="/">返回雷達</a></div></header>
 <main class="history-panel">
 <section class="panel"><h1 class="title">私人持股成本資料</h1><p class="sub">載入已驗證的成本結果檔。檔案會在目前的瀏覽器內讀取。</p>
 <div class="history-controls"><label for="historyFile">選擇成本結果 JSON</label><input id="historyFile" type="file" accept="application/json,.json"></div>
-<p id="historyStatus" class="status" role="status">尚未載入資料。</p></section>
+<div class="history-controls" id="historyPrivate" hidden><button id="historyPull">從私人雲端載入</button><button id="historyPush" class="primary" hidden>加密同步這份結果</button></div><p id="historyStatus" class="status" role="status">尚未載入資料。</p></section>
 <div id="historyContent" hidden>
 <section class="panel"><label for="historyCode">個股</label><select id="historyCode" class="history-controls"></select>
 <div id="historyMetrics" class="cards"></div><p id="historyNotes" class="sub"></p></section>
 <section class="panel"><h2 class="title">外資持股成本趨勢</h2><p class="sub"><span class="legend-line">● 平均成本（推估）</span>　<span class="legend-close">● 收盤價</span></p><canvas id="historyChart" role="img" aria-label="外資平均成本與收盤價趨勢圖"></canvas></section>
 <section class="panel"><div id="historyRanks"></div></section>
 </div></main>
-<script>
+<script src="/private-listed-sync.js"></script><script>
 const get = id => document.getElementById(id);
 const money = new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2,minimumFractionDigits:2});
 const number = new Intl.NumberFormat('zh-TW',{maximumFractionDigits:0});
 const display = (value, suffix='', integer=false) => Number.isFinite(value) ? (integer?number:money).format(value)+suffix : '—';
 let report;
+let paired;
+let localReport=false;
 function append(parent, tag, value, className) {
  const node=document.createElement(tag);
  if(className) node.className=className;
@@ -104,22 +106,64 @@ function renderRanks(){
 }
 get('historyCode').onchange=renderStock;
 window.addEventListener('resize',()=>{if(report)renderStock()});
-get('historyFile').onchange=async event=>{
- const file=event.currentTarget.files[0];
- if(!file)return;
- get('historyContent').hidden=true;
- report=null;
- try{
-  const parsed=JSON.parse(await file.text());
+function showReport(parsed, local){
+  get('historyContent').hidden=true;
+  report=null;
   if(typeof parsed.source!=='string'||!Array.isArray(parsed.stocks)||!parsed.stocks.length||
     !parsed.stocks.every(s=>/^[1-9]\d{3}$/.test(s.code)&&typeof s.name==='string'&&s.last&&Array.isArray(parsed.history?.[s.code])&&parsed.history[s.code].length))throw Error('資料結構無法辨識');
   report=parsed;
+  localReport=local;
+  get('historyPush').hidden=!localReport||!paired?.write;
   get('historyStatus').textContent=report.first+' ～ '+report.asof+' · '+report.tradingDays+' 個交易日 · 已載入 '+report.stocks.length+' 檔 · 資料來源 '+report.source;
   get('historyCode').replaceChildren();
   for(const s of report.stocks) append(get('historyCode'),'option',s.code+' '+s.name).value=s.code;
   get('historyContent').hidden=false;
   renderRanks();
   renderStock();
- }catch(error){get('historyStatus').textContent='載入失敗：'+error.message}
+}
+get('historyFile').onchange=async event=>{
+ const file=event.currentTarget.files[0];
+ if(!file)return;
+ try{showReport(JSON.parse(await file.text()),true)}
+ catch(error){get('historyPush').hidden=true;get('historyStatus').textContent='載入失敗：'+error.message}
 };
+const endpoint='/api/private-listed-sync?dataset=inventory';
+async function pullHistory(){
+ const response=await fetch(endpoint,{cache:'no-store',headers:{Authorization:'Bearer '+paired.read}});
+ if(response.status===404){get('historyStatus').textContent='私人雲端尚未有歷史結果。';return}
+ if(!response.ok)throw Error('讀取私人雲端失敗');
+ const bytes=new Uint8Array(await response.arrayBuffer());
+ if(bytes[0]!==1||bytes.length<30)throw Error('無法識別加密結果');
+ const keyBytes=Uint8Array.from(atob(paired.key.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0));
+ const key=await crypto.subtle.importKey('raw',keyBytes,'AES-GCM',false,['decrypt']);
+ const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(1,13)},key,bytes.slice(13));
+ const body=new Response(new Blob([clear]).stream().pipeThrough(new DecompressionStream('gzip')));
+ showReport(await body.json(),false);
+}
+function runSync(button, action){
+ button.onclick=async()=>{
+  if(button.disabled)return;
+  button.disabled=true;
+  try{await action()}
+  catch(error){get('historyStatus').textContent=error.message}
+  finally{button.disabled=false}
+ };
+}
+runSync(get('historyPull'),pullHistory);
+runSync(get('historyPush'),async()=>{
+ if(!localReport||!paired?.write)return;
+ const body=await PrivateListedSync.pack(report,paired.key);
+ const response=await fetch(endpoint,{method:'PUT',cache:'no-store',headers:{Authorization:'Bearer '+paired.write},body});
+ if(!response.ok)throw Error('上傳私人雲端失敗（HTTP '+response.status+'）');
+ get('historyStatus').textContent+=' · 已加密同步';
+ get('historyPush').hidden=true;
+});
+if(typeof PrivateListedSync!=='undefined')PrivateListedSync.profile().then(config=>{
+ if(!config)return;
+ paired=config;
+ get('historyPrivate').hidden=false;
+ get('historyPush').hidden=!localReport||!paired.write;
+ if(!localReport&&document.visibilityState==='visible')get('historyPull').click();
+}).catch(()=>{});
+
 </script></body></html>

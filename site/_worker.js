@@ -1,7 +1,6 @@
 const maxBytes = 16 * 1024 * 1024;
 const authDigests = { read: '20d327be97b191915961190fbb92c31a51be6b7e142af9532ece709908920202', write: 'c74cbdc56a4a88387e138bda1d214e452c0bc8e9b676f4e24826655403863f00' };
 const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
-const vaultKey = 'listed-history-v1';
 
 function response(status, message, extra = {}) {
   return new Response(message, { status, headers: { ...headers, ...extra } });
@@ -21,6 +20,9 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname !== '/api/private-listed-sync') return env.ASSETS.fetch(request);
+    const kind = url.searchParams.get('dataset');
+    if (kind !== null && kind !== 'inventory') return response(404, null);
+    const vaultKey = kind === 'inventory' ? 'listed-inventory-pilot-v1' : 'listed-history-v1';
     const method = request.method;
     if (!['GET', 'HEAD', 'PUT'].includes(method)) return response(405, 'Method not allowed', { Allow: 'GET, HEAD, PUT' });
     const origin = request.headers.get('Origin');
