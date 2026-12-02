@@ -3,6 +3,7 @@ from contextlib import closing
 from datetime import datetime, timedelta
 import base64
 import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -78,6 +79,25 @@ class Archive:
         if len(blob)>MAX_BYTES:
             raise ValueError("本批加密存檔超過容量上限")
         self.request(group,"PUT",blob,progress)
+        return hashlib.sha256(blob).digest()
+
+    def verify_saved(self, group, expected, path):
+        for attempt in range(7):
+            _, blob = self.request(group,"GET")
+            if blob and hashlib.sha256(blob).digest()==expected:
+                compressed = self.cipher.decrypt(blob[1:13],blob[13:],f"group:{group:02}".encode())
+                path.write_bytes(gzip.decompress(compressed))
+                with closing(sqlite3.connect(path)) as restored:
+                    result = restored.execute("PRAGMA quick_check").fetchone()[0]
+                    counts = {t:restored.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                              for t in ("price","flow","holding")}
+                if result!="ok" or min(counts.values())==0:
+                    raise RuntimeError("雲端 SQLite 驗證失敗")
+                print("雲端往返驗證成功",json.dumps(counts),flush=True)
+                return
+            if attempt<6:
+                time.sleep(15)
+        raise RuntimeError("雲端重新讀取後仍未取得相同存檔")
 
 
 def progress_table(db):
@@ -122,7 +142,7 @@ def latest_ready_day(deadline):
     return BOOTSTRAP_END
 
 
-def process_group(archive, group, codes, directory, target, deadline):
+def process_group(archive, group, codes, directory, target, deadline, *, smoke=False):
     with TemporaryDirectory() as tmp:
         base = Path(tmp)
         active = base/"active.sqlite"
@@ -139,13 +159,15 @@ def process_group(archive, group, codes, directory, target, deadline):
                 WHERE through_day IS NULL OR through_day<? ORDER BY attempted_at,ticker
                 """,(target,)) if code in requested]
             failures = 0
+            verified_symbol = False
             def checkpoint():
                 dates = {code:day for code,day in db.execute("SELECT ticker,through_day FROM backfill_progress")}
                 oldest = min(dates.get(code) or "0000-00-00" for code in codes)
                 done = sum((dates.get(code) or "")>=target for code in codes)
-                archive.save(group,db,base/"checkpoint.sqlite",f"{oldest}/{len(codes)}")
+                digest = archive.save(group,db,base/"checkpoint.sqlite",f"{oldest}/{len(codes)}")
                 print(json.dumps({"group":group,"downloadedThrough":oldest,"target":target,
                                   "ready":done,"symbols":len(codes),"deferred":failures},ensure_ascii=False),flush=True)
+                return digest
             try:
                 for i,(code,listed,through) in enumerate(queue):
                     if i and i%12==0:
@@ -172,6 +194,10 @@ def process_group(archive, group, codes, directory, target, deadline):
                         with db:
                             db.execute("UPDATE backfill_progress SET through_day=? WHERE ticker=?",(target,code))
                             db.execute("DELETE FROM request WHERE ticker=? AND dataset IN (?,?,?)",(code,*FEEDS[:3]))
+                        if smoke and all(downloads[:3]):
+                            verified_symbol = True
+                            print(f"首批 {code} 已取得三項核心報表",flush=True)
+                            break
                     except DownloadPaused:
                         raise
                     except (ValueError, KeyError, RuntimeError) as error:
@@ -180,7 +206,11 @@ def process_group(archive, group, codes, directory, target, deadline):
             except DownloadPaused as pause:
                 print(pause,flush=True)
             finally:
-                checkpoint()
+                digest = checkpoint()
+            if smoke:
+                if not verified_symbol:
+                    raise RuntimeError("首批未取得可驗證的個股資料")
+                archive.verify_saved(group,digest,base/"roundtrip.sqlite")
 
 
 def main():
@@ -189,7 +219,8 @@ def main():
         print("等待專用的 INVENTORY_ARCHIVE_TOKEN 授權")
         return
     archive = Archive(token)
-    deadline = time.monotonic()+43*60
+    smoke = os.environ.get("INVENTORY_VERIFY_ONE")=="true"
+    deadline = time.monotonic()+(5 if smoke else 43)*60
     directory = issuer_directory()
     target = BOOTSTRAP_END
     batch = choose_group(archive,directory,target)
@@ -199,7 +230,7 @@ def main():
     if batch is None:
         print("所有分組已取得可用的最新交易日")
         return
-    process_group(archive,*batch,directory,target,deadline)
+    process_group(archive,*batch,directory,target,deadline,smoke=smoke)
 
 
 if __name__=="__main__":

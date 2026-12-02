@@ -49,7 +49,7 @@ class BatchRunTests(unittest.TestCase):
             self.assertEqual(archive.saved[group][0]["X-Archive-Progress"],"0000-00-00/2")
             interrupt=False
             seen.clear()
-            process_group(archive,group,codes,roster,end,9999999)
+            process_group(archive,group,codes,roster,end,9999999,smoke=True)
             self.assertEqual({code for _,code,_ in seen},{codes[1]})
             self.assertEqual(archive.saved[group][0]["X-Archive-Progress"],end+"/2")
             self.assertIsNone(choose_group(archive,roster,end))
