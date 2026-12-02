@@ -33,6 +33,7 @@ export default {
     const archive = kind === 'inventory-archive';
     if (kind !== null && kind !== 'inventory' && !archive) return response(404, null);
     const group = url.searchParams.get('group');
+    const meta = archive && url.searchParams.get('meta') === '1';
     if (archive && !/^(?:0[0-9]|1[0-9]|2[0-3])$/.test(group ?? '')) return response(404, null);
     const vaultKey = archive ? 'listed-inventory-archive-v1:' + group :
       kind === 'inventory' ? 'listed-inventory-pilot-v1' : 'listed-history-v1';
@@ -58,9 +59,9 @@ export default {
       }
       const { value, metadata } = await env.PRIVATE_LISTED_SYNC.getWithMetadata(vaultKey, { type: 'stream' });
       if (!value || !metadata?.revision || !metadata?.updated) return response(404, null);
-      if (method === 'HEAD' || request.headers.get('If-None-Match') === '"' + metadata.revision + '"') {
+      if (meta || method === 'HEAD' || request.headers.get('If-None-Match') === '"' + metadata.revision + '"') {
         await value.cancel();
-        return response(method === 'HEAD' ? 200 : 304, null, {
+        return response(meta || method === 'HEAD' ? 200 : 304, null, {
           ETag: '"' + metadata.revision + '"', 'X-Sync-Revision': metadata.revision, 'X-Sync-Updated': String(metadata.updated),
           ...(archive ? {'X-Archive-Progress':metadata.progress} : {}),
         });
