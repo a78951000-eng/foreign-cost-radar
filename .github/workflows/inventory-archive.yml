@@ -1,6 +1,11 @@
 name: Private five-year inventory archive
 on:
   workflow_dispatch:
+    inputs:
+      verify_one:
+        description: "Verify one symbol and read the encrypted checkpoint back"
+        type: boolean
+        default: false
   schedule:
     - cron: '37 * * * *'
 permissions:
@@ -14,6 +19,7 @@ jobs:
     timeout-minutes: 55
     env:
       INVENTORY_ARCHIVE_TOKEN: ${{ secrets.INVENTORY_ARCHIVE_TOKEN }}
+      INVENTORY_VERIFY_ONE: ${{ inputs.verify_one }}
     steps:
       - name: Check private archive authorization
         id: authorization
