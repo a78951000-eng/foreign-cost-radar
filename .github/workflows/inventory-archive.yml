@@ -6,12 +6,16 @@ on:
         description: "Verify one symbol and read the encrypted checkpoint back"
         type: boolean
         default: false
+      progress_only:
+        description: "Show saved backfill progress without downloading new data"
+        type: boolean
+        default: false
   schedule:
     - cron: '37 * * * *'
 permissions:
   contents: read
 concurrency:
-  group: fcr-private-inventory-archive-v1
+  group: ${{ inputs.progress_only && 'fcr-private-inventory-report-v1' || 'fcr-private-inventory-archive-v1' }}
   cancel-in-progress: false
 jobs:
   archive:
@@ -20,6 +24,7 @@ jobs:
     env:
       INVENTORY_ARCHIVE_TOKEN: ${{ secrets.INVENTORY_ARCHIVE_TOKEN }}
       INVENTORY_VERIFY_ONE: ${{ inputs.verify_one }}
+      INVENTORY_PROGRESS_ONLY: ${{ inputs.progress_only }}
     steps:
       - name: Check private archive authorization
         id: authorization
