@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from cryptography.exceptions import InvalidTag
 from inventory import FEEDS, DownloadPaused, db_at
-from inventory_batch import Archive, choose_group, process_group
+from inventory_batch import Archive, choose_group, market_progress, process_group
 
 
 class InMemoryArchive(Archive):
@@ -47,12 +47,15 @@ class BatchRunTests(unittest.TestCase):
             self.assertEqual(choose_group(archive,roster,end),(group,codes))
             process_group(archive,group,codes,roster,end,9999999)
             self.assertEqual(archive.saved[group][0]["X-Archive-Progress"],"0000-00-00/2")
+            self.assertEqual(market_progress(archive,roster),(1,2))
+            self.assertEqual(market_progress(archive,{**roster,"1304":("New","2026-12-02")}),(1,2))
             interrupt=False
             seen.clear()
             process_group(archive,group,codes,roster,end,9999999,smoke=True)
             self.assertEqual({code for _,code,_ in seen},{codes[1]})
             self.assertEqual(archive.saved[group][0]["X-Archive-Progress"],end+"/2")
             self.assertIsNone(choose_group(archive,roster,end))
+            self.assertEqual(market_progress(archive,roster),(2,2))
             process_group(archive,group,codes,roster,"2026-12-02",9999999)
         with TemporaryDirectory() as directory:
             path=Path(directory)/"state.sqlite"
