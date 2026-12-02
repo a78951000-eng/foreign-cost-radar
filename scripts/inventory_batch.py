@@ -38,12 +38,16 @@ class Archive:
         self.cipher = AESGCM(key)
 
     def request(self, group, method, body=None, progress=None):
-        headers = {"Authorization": "Bearer " + self.token, "Cache-Control": "no-store"}
+        headers = {"Authorization": "Bearer " + self.token, "Cache-Control": "no-store",
+                   "User-Agent": "ForeignCostRadar-Inventory/1.0",
+                   "Accept": "application/octet-stream"}
         if progress is not None:
             headers["Content-Type"] = "application/octet-stream"
             headers["X-Archive-Progress"] = progress
         url = f"{HOST}?dataset=inventory-archive&group={group:02}"
-        request = Request(url, data=body, headers=headers, method=method)
+        if method=="HEAD":
+            url += "&meta=1"
+        request = Request(url, data=body, headers=headers, method="GET" if method=="HEAD" else method)
         for attempt in range(3):
             try:
                 with urlopen(request, timeout=45) as response:
@@ -52,7 +56,17 @@ class Archive:
                 if error.code == 404 and method != "PUT":
                     return {}, b""
                 if error.code in {401,403,404,413,503} or attempt == 2:
-                    raise RuntimeError(f"私人回補儲存 {method} HTTP {error.code}") from None
+                    text = error.read(4096).decode("utf-8","replace").lower()
+                    detail = next((name for key,name in (
+                        ("origin denied","Worker 拒絕 Origin"),
+                        ("invalid pairing code","Worker 拒絕 Token"),
+                        ("cf-chl","Cloudflare Edge 挑戰"),
+                        ("attention required","Cloudflare Edge 封鎖"),
+                        ("error 1010","Cloudflare Edge 客戶端規則"),
+                        ("egress","Runner 網路規則"),
+                        ("proxy","Proxy 網路規則"),
+                    ) if key in text),"回應來源未確認")
+                    raise RuntimeError(f"私人回補儲存 {method} HTTP {error.code}（{detail}）") from None
             except (TimeoutError, OSError):
                 if attempt == 2:
                     raise RuntimeError(f"私人回補儲存 {method} 連線失敗") from None
