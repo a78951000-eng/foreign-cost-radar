@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>外資成本雷達｜持股成本歷史預覽</title><style>
+:root{color-scheme:dark;--bg:#0b111b;--panel:#121d2b;--panel2:#182536;--border:#253449;--muted:#91a2b9;--text:#e8eff8;--cyan:#51d5e7;--red:#ff737b;--green:#49d9a2;--yellow:#f8cb67;--purple:#b4a1ff}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}button,input,select{font:inherit}button,input,select{border:1px solid var(--border);border-radius:9px;background:var(--panel2);color:var(--text);padding:10px 12px}button{cursor:pointer}button:hover{border-color:var(--cyan)}button:disabled{opacity:.5;cursor:wait}button.active,.primary{background:#164656;color:#a3f6ff;border-color:#287c8c}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cyan)}a{color:var(--cyan)}header{position:sticky;top:0;z-index:3;background:#0e1724f5;border-bottom:1px solid var(--border);backdrop-filter:blur(12px)}.top{max-width:1240px;margin:auto;display:flex;align-items:center;justify-content:space-between;padding:14px 22px;gap:12px}.brand{display:flex;gap:11px;align-items:center}.logo{width:40px;height:40px;display:grid;place-items:center;background:#164555;border-radius:12px;color:var(--cyan);font-size:24px}.brand b{font-size:18px;letter-spacing:1px}.muted,small{color:var(--muted);font-size:12px}.tag{display:inline-block;font-size:12px;border:1px solid #66552d;color:var(--yellow);padding:5px 9px;border-radius:20px;white-space:nowrap}.tag.real{color:var(--cyan);border-color:#287c8c}.nav{display:flex;max-width:1240px;margin:auto;padding:0 22px;gap:20px;overflow:auto}.nav button{background:none;border:0;border-radius:0;white-space:nowrap;color:var(--muted);padding:11px 4px;border-bottom:2px solid transparent}.nav button.active{color:var(--cyan);border-bottom-color:var(--cyan)}main{max-width:1240px;margin:auto;padding:22px;min-height:85vh}.layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px}.panel{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:17px;margin-bottom:15px;min-width:0}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.title{font-size:15px;font-weight:700;margin:0 0 12px}.sub{font-size:12px;color:var(--muted);line-height:1.6}.hero{display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap;align-items:flex-end}.price{font-size:42px;line-height:1.15;font-weight:750;letter-spacing:-1px}.up{color:var(--red)}.down{color:var(--green)}.flat{color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:16px}.metric{background:#0e1724;border:1px solid #213047;border-radius:11px;padding:12px;min-width:0}.metric strong{display:block;font-size:21px;margin:5px 0;white-space:nowrap}.metric span{font-size:11px;color:var(--muted)}.toolbar{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.toolbar button{padding:6px 10px;font-size:12px}.legend{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0;font-size:12px}.legend label{display:flex;align-items:center;gap:5px;cursor:pointer}.legend input{accent-color:var(--cyan);width:13px;height:13px;padding:0}.chartwrap{position:relative;overflow:hidden}svg{display:block;width:100%;height:auto;touch-action:pan-y}.tooltip{font-size:12px;background:#223148;border:1px solid #405674;border-radius:8px;padding:7px 9px;position:absolute;pointer-events:none;display:none;z-index:2;white-space:nowrap;line-height:1.6}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:13px}th,td{text-align:right;padding:11px 8px;border-bottom:1px solid #233146}th{font-weight:500;color:var(--muted);font-size:12px}th:first-child,td:first-child{text-align:left}tr:last-child td{border-bottom:none}tbody tr[data-code]{cursor:pointer}tbody tr[data-code]:hover{background:#1a2b40}.watch{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:12px 0;border-bottom:1px solid #233146;cursor:pointer}.watch:last-child{border-bottom:0}.watch.active{color:var(--cyan)}.watch button{padding:4px 8px;font-size:12px;background:none}.search{display:flex;gap:8px;flex:1}.search input{min-width:0;flex:1}.notice{padding:10px 12px;border-left:3px solid #a98b45;background:#2a251b;color:#ead6a1;font-size:12px;line-height:1.6;margin:12px 0;border-radius:5px}.notice.real{border-color:var(--cyan);background:#112a34;color:#b1e5ed}.formgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:12px 0}.formgrid label{display:flex;flex-direction:column;gap:7px;font-size:12px;color:var(--muted)}.checks{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;margin:14px 0}.checks input{accent-color:var(--cyan)}.hidden{display:none!important}.status{white-space:pre-wrap;font-size:13px;line-height:1.6;color:var(--muted);margin-top:10px}.source{line-height:1.8;font-size:13px}.foot{text-align:center;padding:20px;color:var(--muted);font-size:11px}.charttitle{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.danger{color:var(--red)}.mono{font-family:ui-monospace,monospace;overflow-wrap:anywhere}#stockName{font-size:19px;font-weight:700}.mini{font-size:11px;padding:6px 9px}.formline{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}.formline input{max-width:180px} @media(max-width:760px){.top{padding:11px 13px}.nav{padding:0 13px;gap:15px}main{padding:12px}.layout{grid-template-columns:1fr;gap:0}.panel{padding:13px;margin-bottom:12px}.price{font-size:36px}.cards{gap:6px}.metric{padding:9px 6px}.metric strong{font-size:16px}.metric span{font-size:10px}.formgrid{grid-template-columns:1fr 1fr}.brand b{font-size:16px}.logo{width:34px;height:34px}.chartwrap{margin:0 -7px}.side{display:grid;grid-template-columns:1fr;gap:0}th,td{padding:9px 6px;font-size:12px}} .fx{display:flex;flex-wrap:wrap;gap:5px 12px;font-size:13px;font-weight:600;line-height:1.55;margin:8px 0}.fx label{white-space:nowrap}.fxsub{font-size:11px;color:var(--muted);margin:4px 0}.fxselect{display:flex;flex-wrap:wrap;gap:7px 12px;font-size:12px;margin:8px 0}.fxselect label{white-space:nowrap}.fxselect input{accent-color:var(--cyan)}.fxhead{font-size:13px;margin:12px 0 4px;font-weight:700}.tooltip{max-height:260px;overflow:hidden;white-space:normal;max-width:95%}.rankKicker{color:var(--cyan);font-size:10px;letter-spacing:1.6px;font-weight:700;margin-bottom:6px}.rankTitle{font-size:20px;margin:0}.rankStats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.rankStats .metric strong{font-size:20px}.rankNum{display:inline-grid;place-items:center;width:25px;height:25px;background:#233146;border-radius:7px;color:var(--muted);margin-right:8px;font-weight:700}.rankNum.lead{color:var(--yellow);background:#3c3425}.rankTable td:first-child{min-width:128px}.rankTable td:nth-child(4){font-weight:700}.rankBar{height:3px;background:#26374a;border-radius:3px;margin-top:5px;min-width:56px}.rankBar i{display:block;height:3px;background:var(--green);border-radius:3px}.rankMini{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:9px 0;border-bottom:1px solid #233146;cursor:pointer;font-size:12px}.rankMini:last-child{border:0}@media(max-width:760px){.rankTitle{font-size:17px}.rankStats .metric strong{font-size:16px}}
+:root{--bg:#080f18;--panel:#111c29;--panel2:#172637;--border:#24364a;--text:#edf3fa;--muted:#9aacc2;--cyan:#57d7e6}body{background:radial-gradient(ellipse at 50% 0,#142839 0,transparent 560px),var(--bg)}header{background:#0b1521f5}.top{padding-block:12px}.logo{background:linear-gradient(145deg,#1d5b67,#12343e);border:1px solid #2c7481;box-shadow:0 0 16px #43cbd51b}.brand b{letter-spacing:.6px}.nav{gap:9px}.nav button{display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 15px;font-weight:600;border-radius:9px 9px 0 0}.nav button.active{background:#16303d;color:var(--cyan)}.nav svg{width:19px;height:19px;flex:none}.panel{border-radius:16px;box-shadow:0 5px 20px #0002;padding:18px}.rankTitle{font-size:27px;letter-spacing:-.6px}.rankKicker{letter-spacing:1px}.rankIntro{font-size:13px;color:var(--muted);line-height:1.6;margin:8px 0 16px}.rankFilters{display:grid;grid-template-columns:auto 1fr auto minmax(150px,auto);gap:8px}.rankNative{display:none}.periodPills{display:flex;gap:5px;flex-wrap:wrap}.periodPills button{padding:7px 10px;font-size:12px}.rankStats{gap:10px;margin:16px 0}.metric{background:#0c1722;border-color:#26394b;padding:13px}.metric strong{font-size:23px}.rankTable tbody tr{transition:background .15s}.rankTable th{font-size:12px}.rankTable td{padding-block:15px}.rankTable td:nth-child(4){font-size:17px}.rankBar{height:4px}.rankBar i{height:4px}.rankNum{width:28px;height:28px}.rankMini{padding:12px 0}.hero{margin:16px 0 5px}.price{font-size:46px}.chartPanel .chartwrap{background:#0b1520;border:1px solid #203246;border-radius:10px;padding:6px 0;margin:8px 0}.fx{gap:5px 10px;font-size:12px}.fx#fxValues{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));font-size:12px;gap:5px 8px}.fx#fxValues label{white-space:normal}.fx#fxOHLC{background:#0c1722;padding:9px;border-radius:8px}.indicatorSettings{margin-top:12px;border:1px solid var(--border);border-radius:10px;padding:10px 12px}.indicatorSettings summary{cursor:pointer;font-size:13px;font-weight:650}.indicatorSettings summary span{float:right;color:var(--muted);font-size:11px;font-weight:400}.quickFX{display:flex;gap:8px;margin-top:8px}.quickFX button{font-size:12px;padding:7px 10px}.fxselect label,.legend label{padding:4px 0}.rankTable td:first-child{font-size:14px}.tag{font-weight:600}.foot{padding-bottom:24px}
+@media(max-width:760px){header{position:sticky;top:0}.top{padding:10px 13px}.brand b{font-size:17px}.brand .muted{font-size:10px}.logo{width:36px;height:36px}.nav{position:fixed;bottom:0;left:0;right:0;z-index:10;background:#101b29f7;border-top:1px solid #304459;backdrop-filter:blur(12px);padding:5px 5px calc(5px + env(safe-area-inset-bottom));gap:3px;max-width:none;justify-content:space-around;overflow:visible}.nav button{flex:1;min-width:0;flex-direction:column;gap:4px;padding:7px 2px 6px;border:0;border-radius:9px;font-size:11px}.nav button.active{background:#193541;border:0}.nav svg{width:22px;height:22px}.foot{padding-bottom:90px}main{padding:10px;min-height:80vh}.panel{padding:12px;border-radius:13px}.rankTitle{font-size:23px}.rankKicker{font-size:10px}.rankIntro{font-size:12px;margin:8px 0 12px}.rankFilters{grid-template-columns:1fr;gap:5px}.rankFilters select{width:100%;min-width:0;max-width:100%;padding:9px}.periodPills{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}.periodPills button{padding:8px 2px;font-size:11px}.rankStats{gap:5px;margin:12px 0}.rankStats .metric{padding:9px 6px}.rankStats .metric strong{font-size:18px}.rankStats .metric span{font-size:10px;line-height:1.4}.rankTable{display:block;white-space:normal}.rankTable thead{display:none}.rankTable tbody{display:grid;gap:9px}.rankTable tr[data-code]{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px 8px;padding:12px;background:#0d1824;border:1px solid #283b50;border-radius:11px}.rankTable td{display:block;min-width:0!important;text-align:left;padding:0!important;border:0;font-size:13px;line-height:1.45}.rankTable td:first-child{grid-column:1/3;display:flex;align-items:center;gap:4px;font-size:14px;flex-wrap:wrap}.rankTable td:nth-child(4){grid-column:3;grid-row:1;text-align:right;font-size:17px;align-self:center}.rankTable td:nth-child(2){grid-row:2;grid-column:1}.rankTable td:nth-child(3){grid-row:2;grid-column:2}.rankTable td:nth-child(5){grid-row:2;grid-column:3;text-align:right}.rankTable td:nth-child(6){grid-column:1/4;border-top:1px solid #24364a;padding-top:6px!important;display:flex;justify-content:space-between}.rankTable td:nth-child(2):before,.rankTable td:nth-child(3):before,.rankTable td:nth-child(5):before,.rankTable td:nth-child(6):before{display:block;color:var(--muted);font-size:10px;font-weight:400}.rankTable td:nth-child(2):before{content:'收盤價'}.rankTable td:nth-child(3):before{content:'外資均價'}.rankTable td:nth-child(5):before{content:'價差（元）'}.rankTable td:nth-child(6):before{content:'期間外資買賣超（張）'}.rankTable .rankNum{margin-right:2px;width:25px;height:25px;font-size:12px}.rankBar{min-width:0}.rankTable .down .rankBar{margin-top:3px}.price{font-size:39px}.metric strong{font-size:15px}.metric{padding:9px 6px}.fx#fxValues{grid-template-columns:repeat(2,minmax(0,1fr));font-size:12px}.toolbar button{padding:7px 8px}.chartPanel .chartwrap{margin:8px -4px}.charttitle{gap:4px}.notice{font-size:11px}.search input{font-size:16px}.search button,#favBtn{padding:9px 8px;font-size:12px}.side .panel{margin-bottom:10px}.formgrid{grid-template-columns:1fr 1fr}.source{font-size:12px}.formline input{min-width:0}.rankTable tr:not([data-code]) td{padding:10px!important}}
+.distRow{display:grid;grid-template-columns:58px 1fr 66px;align-items:center;gap:8px;margin:8px 0;font-size:12px}.distTrack{height:13px;background:#1c2b3d;border-radius:4px;overflow:hidden}.distTrack i{height:100%;display:block;border-radius:4px}.rankCloseGroup{display:inline-flex;flex-direction:column;align-items:flex-end}.rankPriceValue{font-size:1.45em;font-weight:600;line-height:1.15}.rankDailyChange{display:block;margin-top:3px;font-size:.78em;white-space:nowrap}.cloudSyncBar{margin:10px 0;gap:6px 12px}.rankHolding{color:var(--text)}.rankHistoryHint{display:block;font-size:11px;margin-top:4px;color:#9aacc2}#historyDate{max-width:155px}#backStats{margin:12px 0}#holdingChart{max-height:180px}#quant .formgrid input,#quant .formgrid select{width:100%;min-width:0}#quant .scroll{margin-top:12px}#quant .metric strong{white-space:normal;overflow-wrap:anywhere}#quant .metric span{display:block}#quant .scroll td:nth-child(2){text-align:left}@media(max-width:760px){.nav button{font-size:10px}#quant .rankTitle{font-size:22px}}
+.researchGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;align-items:center}.heatCell{padding:10px 2px;border:1px solid #2a4257;border-radius:6px;text-align:center;font-size:12px;cursor:pointer;color:#eff8ff}.heatCell small{display:block;font-size:10px;color:#e0e8ed}.heatCell:focus{outline:2px solid #51d5e7}.trendLine{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;padding:8px 0;border-bottom:1px solid #263649;font-size:12px}.researchNote{font-size:12px;color:#9aacc2;margin:8px 0}.researchGrid>span{text-align:center;font-size:12px;color:#9aacc2}.riskSvg{width:100%;height:auto;max-height:230px}.subtleBadge{padding:4px 8px;border-radius:5px;background:#183240;color:#61d6e5;font-size:12px}
+#analysis:has(#listedQuote:not(.hidden)) section>.panel:not(:first-child),#analysis:has(#listedQuote:not(.hidden)) .hero,#analysis:has(#listedQuote:not(.hidden)) #metrics{display:none}
+.history-controls{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.history-controls input{max-width:100%}.history-panel canvas{width:100%;height:260px;display:block}.history-panel .white{color:var(--text)}.history-panel td:nth-child(2),.history-panel th:nth-child(2){text-align:left}.history-panel .cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}.history-panel .metric strong{white-space:normal}.legend-line{color:var(--cyan)}.legend-close{color:var(--yellow)}
+</style></head><body>
+<header><div class="top"><div class="brand"><span class="logo" aria-hidden="true">◉</span><div><b>外資成本雷達</b><br><small>持股成本歷史預覽</small></div></div><a href="/">返回雷達</a></div></header>
+<main class="history-panel">
+<section class="panel"><h1 class="title">私人持股成本資料</h1><p class="sub">載入已驗證的成本結果檔。檔案會在目前的瀏覽器內讀取。</p>
+<div class="history-controls"><label for="historyFile">選擇成本結果 JSON</label><input id="historyFile" type="file" accept="application/json,.json"></div>
+<p id="historyStatus" class="status" role="status">尚未載入資料。</p></section>
+<div id="historyContent" hidden>
+<section class="panel"><label for="historyCode">個股</label><select id="historyCode" class="history-controls"></select>
+<div id="historyMetrics" class="cards"></div><p id="historyNotes" class="sub"></p></section>
+<section class="panel"><h2 class="title">外資持股成本趨勢</h2><p class="sub"><span class="legend-line">● 平均成本（推估）</span>　<span class="legend-close">● 收盤價</span></p><canvas id="historyChart" role="img" aria-label="外資平均成本與收盤價趨勢圖"></canvas></section>
+<section class="panel"><div id="historyRanks"></div></section>
+</div></main>
+<script>
+const get = id => document.getElementById(id);
+const money = new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2,minimumFractionDigits:2});
+const number = new Intl.NumberFormat('zh-TW',{maximumFractionDigits:0});
+const display = (value, suffix='', integer=false) => Number.isFinite(value) ? (integer?number:money).format(value)+suffix : '—';
+let report;
+function append(parent, tag, value, className) {
+ const node=document.createElement(tag);
+ if(className) node.className=className;
+ node.textContent=value;
+ parent.append(node);
+ return node;
+}
+function metric(label, value, className='') {
+ const item=append(get('historyMetrics'),'div','','metric');
+ append(item,'span',label);
+ append(item,'strong',value,className);
+}
+function renderStock(){
+ const record=report.stocks.find(stock=>stock.code===get('historyCode').value);
+ if(!record)return;
+ const row=record.last;
+ get('historyMetrics').replaceChildren();
+ metric('平均持股成本（推估）',display(row.estimatedCost,' 元'));
+ metric('外資持有股數',display(row.shares,' 股',true));
+ metric('外資持股比例',display(row.holdingPct==null?NaN:Number(row.holdingPct),'%'),'white');
+ metric('外資持股總成本',display(row.totalCost,' 元',true));
+ metric('外資持股總市值',display(row.marketValue,' 元',true));
+ metric('未實現損益率（推估）',display(row.unrealizedPct,'%'));
+ metric('三項資料完整率',display(100*record.complete/record.expected,'%'));
+ metric('仍依賴假設的持股占比',display(row.assumedSharePct,'%'));
+ get('historyNotes').textContent=row.date+' · '+record.complete+'/'+record.expected+' 日完整。依賴假設占比越高，成本可信度越低。'+(row.flags?.length?' '+row.flags.join('。')+'。':'');
+ renderChart(report.history[record.code]);
+}
+function renderChart(rows){
+ const canvas=get('historyChart'), ctx=canvas.getContext('2d'), scale=devicePixelRatio||1;
+ const width=canvas.clientWidth,height=canvas.clientHeight;
+ canvas.width=width*scale;canvas.height=height*scale;ctx.scale(scale,scale);
+ const values=rows.flatMap(row=>[row.estimatedCost,row.close]).filter(Number.isFinite);
+ if(!values.length)return;
+ const lo=Math.min(...values),hi=Math.max(...values),left=54,top=10,right=12,bottom=26;
+ const x=i=>left+(width-left-right)*i/Math.max(1,rows.length-1);
+ const y=v=>height-bottom-(height-top-bottom)*(v-lo)/Math.max(0.001,hi-lo);
+ ctx.font='11px system-ui';
+ for(let i=0;i<5;i++){
+  const v=lo+(hi-lo)*i/4, py=y(v);
+  ctx.strokeStyle='#253449';ctx.beginPath();ctx.moveTo(left,py);ctx.lineTo(width-right,py);ctx.stroke();
+  ctx.fillStyle='#91a2b9';ctx.fillText(money.format(v),4,py+4);
+ }
+ ctx.fillText(rows[0].date,left,height-6);
+ ctx.textAlign='right';ctx.fillText(rows.at(-1).date,width-right,height-6);
+ for(const [key,color] of [['close','#f8cb67'],['estimatedCost','#51d5e7']]){
+  ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();
+  let connected=false;
+  rows.forEach((row,i)=>{
+   const value=row[key];
+   if(!Number.isFinite(value)){connected=false;return}
+   if(connected)ctx.lineTo(x(i),y(value));else ctx.moveTo(x(i),y(value));
+   connected=true;
+  });
+  ctx.stroke();
+ }
+}
+function rankTable(host, label, items) {
+ append(host,'h2',label,'title');
+ const table=append(append(host,'div','','scroll'),'table','');
+ const head=append(append(table,'thead',''),'tr','');
+ for(const text of ['名次','股票','收盤價','推估成本','成本較市價','依賴假設'])append(head,'th',text);
+ const body=append(table,'tbody','');
+ for(const [i,stock] of items.slice(0,10).entries()){
+  const row=append(body,'tr','');
+  for(const val of [i+1,stock.code+' '+stock.name,display(stock.last.close),display(stock.last.estimatedCost),display(stock.gap,'%'),display(stock.last.assumedSharePct,'%')])append(row,'td',val);
+ }
+ if(!items.length){const empty=append(append(body,'tr',''),'td','當日無符合條件的股票');empty.colSpan=6}
+}
+function renderRanks(){
+ const rank=report.stocks.filter(s=>s.last.complete&&s.last.date===report.asof&&s.last.estimatedCost>0&&s.last.close>0)
+  .map(s=>({...s,gap:(s.last.estimatedCost/s.last.close-1)*100})).sort((a,b)=>b.gap-a.gap||a.code.localeCompare(b.code));
+ const host=get('historyRanks');
+ host.replaceChildren();
+ rankTable(host,'樣本｜成本高於市價 Top 10',rank.filter(s=>s.gap>0));
+ rankTable(host,'樣本｜成本低於市價 Top 10',rank.filter(s=>s.gap<0).reverse());
+}
+get('historyCode').onchange=renderStock;
+window.addEventListener('resize',()=>{if(report)renderStock()});
+get('historyFile').onchange=async event=>{
+ const file=event.currentTarget.files[0];
+ if(!file)return;
+ get('historyContent').hidden=true;
+ report=null;
+ try{
+  const parsed=JSON.parse(await file.text());
+  if(typeof parsed.source!=='string'||!Array.isArray(parsed.stocks)||!parsed.stocks.length||
+    !parsed.stocks.every(s=>/^[1-9]\d{3}$/.test(s.code)&&typeof s.name==='string'&&s.last&&Array.isArray(parsed.history?.[s.code])&&parsed.history[s.code].length))throw Error('資料結構無法辨識');
+  report=parsed;
+  get('historyStatus').textContent=report.first+' ～ '+report.asof+' · '+report.tradingDays+' 個交易日 · 已載入 '+report.stocks.length+' 檔 · 資料來源 '+report.source;
+  get('historyCode').replaceChildren();
+  for(const s of report.stocks) append(get('historyCode'),'option',s.code+' '+s.name).value=s.code;
+  get('historyContent').hidden=false;
+  renderRanks();
+  renderStock();
+ }catch(error){get('historyStatus').textContent='載入失敗：'+error.message}
+};
+</script></body></html>
