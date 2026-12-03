@@ -191,7 +191,6 @@ def collect_open_tpex(day,prices):
  for key,endpoint in (
   ('trades','tpex_3insti_daily_trading'),
   ('holding','tpex_3insti_qfii'),
-  ('margin','tpex_mainboard_margin_balance'),
  ):
   report_day,rows=open_report(endpoint)
   if report_day!=day:
@@ -220,9 +219,17 @@ def collect_open_tpex(day,prices):
   value=num(row['PercentageOfSharesOC/FMIHeld'])
   if value is not None and 0<=value<=100:
    holdings[row['SecuritiesCompanyCode'].strip()]=value
- margin_fields=['代號','資買','資賣','資餘額']
- margin_keys=('SecuritiesCompanyCode','MarginPurchase','MarginSales','MarginPurchaseBalance')
- financing=margin({'date':report_date,'fields':margin_fields,'data':[[row[k] for k in margin_keys] for row in reports['margin']]},day,'TPEX')
+ margin_day,margin_rows=open_report('tpex_mainboard_margin_balance')
+ if margin_day<day:
+  finance_report=history_csv('margin_trading/margin_balance/margin_bal_result.php',day)
+  print(f'{day} 融資融券改用經驗證的同日歷史報表，OpenAPI 日期 {margin_day}',flush=True)
+ elif margin_day==day:
+  margin_fields=['代號','資買','資賣','資餘額']
+  margin_keys=('SecuritiesCompanyCode','MarginPurchase','MarginSales','MarginPurchaseBalance')
+  finance_report={'date':report_date,'fields':margin_fields,'data':[[row[k] for k in margin_keys] for row in margin_rows]}
+ else:
+  raise ValueError(f'融資融券日期 {margin_day} 晚於行情 {day}')
+ financing=margin(finance_report,day,'TPEX')
  return tpex_snapshot(day,prices,trades,holdings,financing)
 
 def tpex_snapshot(day,prices,trades,holdings,financing):
