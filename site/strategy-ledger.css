@@ -1,10 +1,21 @@
 #ledgerContent .ledger-account { border: 1px solid #415264; border-radius: 10px; margin: 12px 0; padding: 0 14px; }
-#ledgerContent .ledger-account > summary { cursor: pointer; padding: 14px 0; display: grid; grid-template-columns: 0.8em minmax(0, 11rem) minmax(0, 1fr); align-items: baseline; gap: 0.5em; list-style: none; }
+#ledgerContent .ledger-account > summary {
+  cursor: pointer;
+  padding: 14px 0;
+  display: grid;
+  grid-template-columns: 0.8em 13em minmax(max-content, 1fr);
+  align-items: baseline;
+  gap: 0.5em;
+  list-style: none;
+  white-space: nowrap;
+  overflow-x: auto;
+}
 #ledgerContent .ledger-account > summary::-webkit-details-marker { display: none; }
 #ledgerContent .ledger-account > summary::before { content: '▸'; }
 #ledgerContent .ledger-account[open] > summary::before { content: '▾'; }
 @media (max-width: 480px) {
-  #ledgerContent .ledger-account > summary { grid-template-columns: 0.8em minmax(0, 45%) minmax(0, 1fr); }
+  #ledgerContent .ledger-account { padding-inline: 8px; }
+  #ledgerContent .ledger-account > summary { font-size: clamp(10px, 3.25vw, 14px); }
 }
 #ledgerContent .ledger-account > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 #ledgerContent .ledger-account > summary strong { font-size: 1.1em; }
