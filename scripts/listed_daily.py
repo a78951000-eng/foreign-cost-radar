@@ -53,7 +53,7 @@ def decode(payload, key):
     return json.loads(gzip.decompress(AESGCM(key).decrypt(payload[1:13], payload[13:], None)))
 
 
-def connect(url, *, method="GET", bearer=None, data=None, revision=None):
+def connect(url, *, method="GET", bearer=None, data=None, revision=None, create=False):
     headers = {"User-Agent": "ForeignCostRadar/PrivateListedDaily"}
     if bearer:
         headers["Authorization"] = "Bearer " + bearer
@@ -61,6 +61,8 @@ def connect(url, *, method="GET", bearer=None, data=None, revision=None):
         headers["Content-Type"] = "application/octet-stream"
     if revision:
         headers["If-Match"] = f'"{revision}"'
+    if create:
+        headers["If-None-Match"] = "*"
     return urlopen(Request(url, headers=headers, data=data, method=method), timeout=25)
 
 
@@ -72,7 +74,7 @@ class PrivateStore:
         key, self.reader, self.writer = match.groups()
         self.key = base64.urlsafe_b64decode(key + "=")
 
-    def read(self, url):
+    def read(self, url, *, missing=False):
         try:
             with connect(url, bearer=self.reader) as response:
                 revision = response.headers.get("X-Sync-Revision")
@@ -80,15 +82,15 @@ class PrivateStore:
                     raise ValueError("Private snapshot is missing its revision")
                 return decode(response.read(MAX_BYTES + 1), self.key), revision
         except HTTPError as error:
-            if error.code == 404 and url == STAGE:
+            if error.code == 404 and (missing or url == STAGE):
                 return None, None
             raise
 
-    def write(self, url, value, revision=None):
+    def write(self, url, value, revision=None, *, create=False):
         payload = encode(value, self.key)
         if len(payload) > MAX_BYTES:
             raise ValueError("Encrypted snapshot exceeds the existing private storage limit")
-        with connect(url, method="PUT", bearer=self.writer, data=payload, revision=revision) as response:
+        with connect(url, method="PUT", bearer=self.writer, data=payload, revision=revision, create=create) as response:
             saved = response.headers.get("X-Sync-Revision")
             if not saved:
                 raise ValueError("Private write did not return a revision")

@@ -1,0 +1,152 @@
+(() => {
+  "use strict";
+  const status = document.getElementById('ledgerStatus');
+  const content = document.getElementById('ledgerContent');
+  const number = new Intl.NumberFormat('zh-TW', {maximumFractionDigits: 3});
+  const pct = new Intl.NumberFormat('zh-TW', {style:'percent', minimumFractionDigits:2, signDisplay:'exceptZero'});
+  const finite = value => typeof value === 'number' && Number.isFinite(value);
+  const records = value => Array.isArray(value) && value.every(row => row && typeof row === 'object');
+  function validate(data) {
+    if (!data || !records(data.accounts) || data.accounts.length !== 3 ||
+        !['A','B','C'].every(id => data.accounts.filter(a => a.account === id).length === 1) ||
+        !data.accounts.every(a => finite(a.cashTwd) && a.cashTwd >= 0 && finite(a.threshold) &&
+          records(a.holdings) && records(a.trades) &&
+          a.holdings.every(h => typeof h.code === 'string' && Number.isInteger(h.shares) && h.shares > 0 &&
+            finite(h.costIncludingFeeTwd) && h.costIncludingFeeTwd > 0))) {
+      throw new Error('帳本格式有誤，請選擇 A／B／C 模擬帳本 JSON。');
+    }
+    return data;
+  }
+  function add(parent, tag, text) {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    parent.append(el);
+    return el;
+  }
+  function table(parent, headers, rows) {
+    const wrap = add(parent, 'div', '');
+    wrap.style.overflowX = 'auto';
+    const table = add(wrap, 'table', '');
+    const head = add(add(table, 'thead', ''), 'tr', '');
+    headers.forEach(label => add(head, 'th', label).scope = 'col');
+    const body = add(table, 'tbody', '');
+    for (const row of rows) {
+      const tr = add(body, 'tr', '');
+      row.forEach(value => add(tr, 'td', value));
+    }
+  }
+  function render(data) {
+    const evidence = new Map();
+    for (const snapshot of [data.rankingEvidence, ...Object.values(data.signalHistory || {}), data.nextOpeningPlan]) {
+      for (const row of (records(snapshot?.candidates) ? snapshot.candidates : [])) {
+        const date = snapshot.date || snapshot.signalDate || '';
+        if (!evidence.has(row.code) || date >= evidence.get(row.code).date) {
+          evidence.set(row.code, {...row, date});
+        }
+      }
+    }
+    const valuation = data.valuation;
+    const fragment = document.createDocumentFragment();
+    const stockLabel = code => [code, evidence.get(code)?.name].filter(Boolean).join(' ');
+    for (const account of data.accounts) {
+      const accountDetails = add(fragment, 'details', '');
+      accountDetails.className = 'ledger-account';
+      accountDetails.dataset.account = account.account;
+      const summary = add(accountDetails, 'summary', '');
+      add(summary, 'strong', account.account + ' 帳號（' + number.format(account.threshold * 100) + '%）');
+      const section = add(accountDetails, 'div', '');
+      section.className = 'ledger-account-body';
+      const closeByCode = valuation?.closeTwdByCode || {};
+      const latestTrade = account.trades.reduce((date, trade) => trade.date > date ? trade.date : date, '');
+      const priced = !account.holdings.length || (valuation?.date >= latestTrade &&
+        account.holdings.every(h => finite(closeByCode[h.code]) && closeByCode[h.code] > 0));
+      const marketValue = priced ? account.holdings.reduce((sum, h) => sum + h.shares * closeByCode[h.code], 0) : null;
+      const total = priced ? number.format(Math.round(account.cashTwd + marketValue)) + ' 元' : '待補收盤價';
+      const label = add(section, 'p', '');
+      add(summary, 'span', '總資產 ' + total).className = 'ledger-account-total';
+      if (priced && account.holdings.length) {
+        label.append(document.createTextNode('持股市值 ' + number.format(marketValue) + ' 元 · ' + valuation.date + ' 收盤'));
+      }
+      add(section, 'p', '現金 ' + number.format(account.cashTwd) + ' 元 · ' + account.holdings.length + ' 檔持股 · ' + account.trades.length + ' 筆成交');
+      if (account.holdings.length) {
+        table(section, ['股票','股數','持有成本（元／股）','外資估算成本（元／股）','差異率','外資成本日期'],
+          account.holdings.map(h => {
+            const foreign = evidence.get(h.code);
+            const cost = h.costIncludingFeeTwd / h.shares;
+            const estimate = foreign?.estimatedCostTwd;
+            return [stockLabel(h.code), number.format(h.shares), number.format(cost), finite(estimate) ? number.format(estimate) : '—',
+              finite(estimate) ? pct.format((estimate - cost) / cost) : '—', foreign?.date || '—'];
+          }));
+      }
+      if (account.trades.length) {
+        const history = add(section, 'details', '');
+        add(history, 'summary', '成交紀錄');
+        table(history, ['日期','股票','方向','股數','成交價','手續費','證交稅'],
+          account.trades.map(t => [t.date || '—', stockLabel(t.code), ({buy:'買進',sell:'賣出'})[t.side] || '—',
+            ...[t.shares,t.priceTwd,t.feeTwd,t.taxTwd].map(value => finite(value) ? number.format(value) : '—')]));
+      }
+    }
+    const benchmark = data.accountD;
+    if (benchmark && finite(benchmark.capitalTwd) && benchmark.capitalTwd > 0 &&
+        finite(benchmark.entryPriceTwd) && benchmark.entryPriceTwd > 0 &&
+        finite(benchmark.closeTwd) && benchmark.closeTwd > 0) {
+      const accountDetails = add(fragment, 'details', '');
+      accountDetails.className = 'ledger-account';
+      accountDetails.dataset.account = 'D';
+      const summary = add(accountDetails, 'summary', '');
+      add(summary, 'strong', 'D 帳號（0050 基準）');
+      const section = add(accountDetails, 'div', '');
+      section.className = 'ledger-account-body';
+      const shares = benchmark.capitalTwd / benchmark.entryPriceTwd;
+      const asset = shares * benchmark.closeTwd;
+      add(summary, 'span', '總資產 ' + number.format(Math.round(asset)) + ' 元').className = 'ledger-account-total';
+      add(section, 'p', '現金 0 元 · 累積報酬 ' + pct.format(asset / benchmark.capitalTwd - 1) + ' · ' + benchmark.valuationDate + ' 收盤');
+      table(section, ['標的','買進日','期初本金（元）','買進價（元／股）','理論股數','估值收盤價（元／股）'],
+        [['0050 元大台灣50', benchmark.entryDate, number.format(benchmark.capitalTwd),
+          number.format(benchmark.entryPriceTwd), number.format(shares), number.format(benchmark.closeTwd)]]);
+      add(section, 'p', '以開盤價將本金全額投入，允許小數股，採價格報酬，未扣費用。');
+    }
+    const expanded = new Set([...content.querySelectorAll('.ledger-account[open]')].map(x => x.dataset.account));
+    for (const el of fragment.querySelectorAll('.ledger-account')) el.open = expanded.has(el.dataset.account);
+    content.replaceChildren(fragment);
+  }
+
+  let pending;
+  async function refresh() {
+    if (pending) return pending;
+    pending = (async () => {
+      try {
+        if (!await PrivateListedSync.profile()) {
+          content.replaceChildren();
+          status.replaceChildren('請先配對私人同步。 ', Object.assign(document.createElement('a'), {
+            href: '/private-sync', textContent: '管理私人同步'
+          }));
+          return;
+        }
+        const snapshot = await PrivateListedSync.strategyLedger();
+        if (!snapshot) {
+          status.textContent = '等待建立私人帳本。';
+          return;
+        }
+        const data = validate(snapshot);
+        render(data);
+        const day = data.valuation?.date || '—';
+        const gaps = data.sessionStatus?.[day];
+        const notes = ['估值 ' + day + ' 收盤', '差異率以含買進手續費的持有成本為分母。'];
+        if (gaps?.missingOpeningQuotes?.length) notes.push('缺開盤價：' + gaps.missingOpeningQuotes.join('、'));
+        if (gaps?.missingHoldingCosts?.length) notes.push('缺完整 60 日持股成本：' + gaps.missingHoldingCosts.join('、'));
+        status.textContent = notes.join(' · ');
+      } catch {
+        status.textContent = '私人帳本暫時無法更新，請稍後重試。';
+      }
+    })();
+    try { await pending; } finally { pending = null; }
+  }
+  const refreshVisible = () => {
+    if (document.visibilityState === 'visible' && !document.getElementById('ledger').classList.contains('hidden')) refresh();
+  };
+  document.querySelector('[data-page="ledger"]').addEventListener('click', refresh);
+  document.getElementById('ledgerRefresh').addEventListener('click', refresh);
+  document.addEventListener('visibilitychange', refreshVisible);
+  window.addEventListener('pageshow', refreshVisible);
+})();

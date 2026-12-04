@@ -38,8 +38,9 @@
   }
 
   async function request(part, method, options = {}) {
-    const { headers = {}, ...rest } = options;
-    const res = await fetch(endpoint, {
+    const { headers = {}, dataset, ...rest } = options;
+    const url = dataset ? endpoint + '?dataset=' + encodeURIComponent(dataset) : endpoint;
+    const res = await fetch(url, {
       method, cache: 'no-store', ...rest,
       headers: { ...headers, Authorization: 'Bearer ' + (method === 'PUT' ? part.write : part.read) },
     });
@@ -73,18 +74,22 @@
   }
 
   async function unpack(buffer, code) {
+    const data = await decryptSnapshot(buffer, code);
+    if (!data || typeof data !== 'object' || Array.isArray(data) ||
+        Object.entries(data).some(([code, stock]) => !isListed(code) || typeof stock?.name !== 'string' || !Array.isArray(stock.rows))) {
+      throw Error('雲端備份內容不正確');
+    }
+    return data;
+  }
+
+  async function decryptSnapshot(buffer, code) {
     const bytes = new Uint8Array(buffer);
     if (bytes[0] !== 1 || bytes.length < 30) throw Error('雲端備份格式不正確');
     const key = await encryptionKey(code, 'decrypt');
     const zipped = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(1, 13) }, key, bytes.slice(13));
     const clear = await new Response(new Blob([zipped]).stream()
       .pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-    const data = JSON.parse(decoder.decode(clear));
-    if (!data || typeof data !== 'object' || Array.isArray(data) ||
-        Object.entries(data).some(([code, stock]) => !isListed(code) || typeof stock?.name !== 'string' || !Array.isArray(stock.rows))) {
-      throw Error('雲端備份內容不正確');
-    }
-    return data;
+    return JSON.parse(decoder.decode(clear));
   }
 
   const profile = () => store('private-profile');
@@ -195,6 +200,13 @@
 
   globalThis.PrivateListedSync = {
     profile, cached, pull, link, publish, summary, pack, unpack,
+    async strategyLedger() {
+      const config = await profile();
+      if (!config) return null;
+      const res = await request(config, 'GET', { dataset: 'strategy-ledger' });
+      if (res.status === 404) return null;
+      return decryptSnapshot(await res.arrayBuffer(), config.key);
+    },
     readCode: config => [keyPrefix, config.key, config.read].join('.'),
   };
 })();
