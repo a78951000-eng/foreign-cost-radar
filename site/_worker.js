@@ -31,12 +31,14 @@ export default {
     if (url.pathname !== '/api/private-listed-sync') return env.ASSETS.fetch(request);
     const kind = url.searchParams.get('dataset');
     const archive = kind === 'inventory-archive';
-    if (kind !== null && kind !== 'inventory' && !archive) return response(404, null);
+    const listedStage = kind === 'listed-daily-stage';
+    if (kind !== null && kind !== 'inventory' && !archive && !listedStage) return response(404, null);
     const group = url.searchParams.get('group');
     const meta = archive && url.searchParams.get('meta') === '1';
     if (archive && !/^(?:0[0-9]|1[0-9]|2[0-3])$/.test(group ?? '')) return response(404, null);
     const vaultKey = archive ? 'listed-inventory-archive-v1:' + group :
-      kind === 'inventory' ? 'listed-inventory-pilot-v1' : 'listed-history-v1';
+      kind === 'inventory' ? 'listed-inventory-pilot-v1' :
+      listedStage ? 'listed-daily-stage-v1' : 'listed-history-v1';
     const method = request.method;
     if (!['GET', 'HEAD', 'PUT'].includes(method)) return response(405, 'Method not allowed', { Allow: 'GET, HEAD, PUT' });
     const origin = request.headers.get('Origin');
@@ -52,6 +54,14 @@ export default {
         if (body.byteLength !== size || new Uint8Array(body)[0] !== (archive ? 2 : 1)) return response(400, 'Invalid encrypted snapshot format');
         const progress = archive ? request.headers.get('X-Archive-Progress') : null;
         if (archive && !/^\d{4}-\d{2}-\d{2}\/[1-9]\d{0,2}$/.test(progress ?? '')) return response(400, 'Invalid archive progress');
+        const expected = request.headers.get('If-Match');
+        if (expected !== null) {
+          const { value, metadata } = await env.PRIVATE_LISTED_SYNC.getWithMetadata(vaultKey, { type: 'stream' });
+          await value?.cancel();
+          if (!metadata?.revision || expected !== '"' + metadata.revision + '"') {
+            return response(412, 'Private snapshot revision changed');
+          }
+        }
         const updated = Date.now();
         const revision = crypto.randomUUID();
         await env.PRIVATE_LISTED_SYNC.put(vaultKey, body, { metadata: { updated, revision, ...(archive ? { progress } : {}) } });

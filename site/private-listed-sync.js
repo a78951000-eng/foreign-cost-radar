@@ -46,6 +46,7 @@
     if (res.ok || (method !== 'PUT' && [304, 404].includes(res.status))) return res;
     const error = res.status === 401 ? '配對碼無法通過驗證' :
       res.status === 413 ? '同步檔案超過容量上限' :
+      res.status === 412 ? '私人雲端行情剛更新，請重新同步' :
       res.status === 503 ? '私人雲端儲存暫時無法連線' : '同步請求失敗（HTTP ' + res.status + '）';
     throw Error(error);
   }
@@ -129,11 +130,22 @@
     const send = async () => {
       const local = await store('history') ?? JSON.parse(localStorage.getItem('fcr-real-v1') || '{}');
       const listed = Object.fromEntries(Object.entries(local).filter(([code, stock]) => isListed(code) && stock.rows?.length));
-      const dates = tradingDates(listed);
-      if (!dates.length) throw Error('這台裝置的本機上市資料是空的');
+      if (!Object.keys(listed).length) throw Error('這台裝置的本機上市資料是空的');
+      const current = await pull();
+      const merged = { ...current?.data };
+      for (const [code, stock] of Object.entries(listed)) {
+        const saved = merged[code];
+        const rows = new Map(saved?.rows.map(row => [row.date, row]));
+        for (const row of stock.rows) {
+          const supplied = Object.fromEntries(Object.entries(row).filter(([, value]) => value != null));
+          rows.set(row.date, { ...rows.get(row.date), ...supplied });
+        }
+        merged[code] = { ...stock, rows: [...rows.values()].sort((a, b) => a.date.localeCompare(b.date)) };
+      }
+      const dates = tradingDates(merged);
       const cutoff = dates.length > retainedTradingDays ? dates.at(-retainedTradingDays) : null;
-      const data = cutoff ? keepFrom(listed, cutoff) : listed;
-      const snapshot = await saveSnapshot(config, data);
+      const data = cutoff ? keepFrom(merged, cutoff) : merged;
+      const snapshot = await saveSnapshot(config, data, current?.revision);
       if (cutoff) await store('history', undefined, current => keepFrom(current ?? local, cutoff));
       return snapshot;
     };
@@ -161,8 +173,9 @@
     }));
   }
 
-  async function saveSnapshot(config, data) {
-    const res = await request(config, 'PUT', { body: await pack(data, config.key) });
+  async function saveSnapshot(config, data, revision) {
+    const headers = revision ? { 'If-Match': '"' + revision + '"' } : {};
+    const res = await request(config, 'PUT', { headers, body: await pack(data, config.key) });
     return store('private-history', { ...descriptor(res), data });
   }
 

@@ -1,0 +1,61 @@
+name: Private TWSE daily update
+on:
+  schedule:
+    - cron: '23 16 * * 1-5' # Taiwan 00:23, Tuesday through Saturday
+    - cron: '29 22 * * 1-5' # Taiwan 06:29 retry
+    - cron: '11 2 * * 2-6' # Taiwan 10:11 retry
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Verify three actual records and read the private snapshot without publishing
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: private-twse-daily
+  cancel-in-progress: false
+jobs:
+  update:
+    # Standard runners in the existing public source repo are free.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Check deployment authorization
+        id: authorization
+        env:
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          PRIVATE_LISTED_SYNC_CODE: ${{ secrets.PRIVATE_LISTED_SYNC_CODE }}
+        run: |
+          if [[ -n "$FINMIND_TOKEN" && -n "$PRIVATE_LISTED_SYNC_CODE" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Set FINMIND_TOKEN and PRIVATE_LISTED_SYNC_CODE to enable private TWSE updates."
+            [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]
+          fi
+      - uses: actions/checkout@v4
+        if: steps.authorization.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: steps.authorization.outputs.ready == 'true'
+        with:
+          python-version: '3.12'
+      - name: Test private format and install encryption dependency
+        if: steps.authorization.outputs.ready == 'true'
+        run: |
+          python -m pip install 'cryptography==50.0.2'
+          python -m unittest discover -s scripts -p 'test_listed_daily.py'
+      - name: Update the private Cloudflare snapshot
+        if: steps.authorization.outputs.ready == 'true'
+        env:
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          PRIVATE_LISTED_SYNC_CODE: ${{ secrets.PRIVATE_LISTED_SYNC_CODE }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+        run: |
+          if [[ "$VERIFY_ONLY" == "true" ]]; then
+            python scripts/listed_daily.py --verify
+          else
+            python scripts/listed_daily.py
+          fi
