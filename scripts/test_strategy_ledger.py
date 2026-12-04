@@ -1,7 +1,8 @@
+from copy import deepcopy
 from datetime import date, timedelta
 import unittest
 
-from strategy_ledger import advance_day, estimated_cost, trade
+from strategy_ledger import add_long_accounts, advance_day, estimated_cost, trade
 
 
 class MarketFixture:
@@ -11,7 +12,7 @@ class MarketFixture:
     def history(self, code):
         return self.rows.get(code, {})
 
-    def ranking(self, day, window):
+    def ranking(self, day, window, period=60):
         return {"signalDate": day, "candidates": []}
 
 
@@ -57,6 +58,35 @@ class StrategyLedgerTests(unittest.TestCase):
         self.assertEqual(estimated_cost(rows, days), 20)
         del rows[days[-1]]
         self.assertIsNone(estimated_cost(rows, days))
+
+    def test_long_accounts_replay_original_dates_once_without_rewriting_abc_or_d(self):
+        start = date(2026, 6, 1)
+        days = [(start + timedelta(days=i)).isoformat() for i in range(121)]
+        signal, execute = days[-2:]
+        ledger = {
+            "accounts": [{"account": id, "cashTwd": 5000} for id in "ABC"],
+            "firstSignalDate": signal,
+            "earliestExecutionDate": execute,
+            "initialCapitalPerAccountTwd": 100_000,
+            "valuation": {"date": execute},
+            "accountD": {"closeTwd": 90},
+            "buyFeeAssumptions": {"minimumTwd": 20, "rate": 0.001425},
+        }
+        original = deepcopy(ledger)
+        market = MarketFixture({"2330": {execute: {"open": 50, "close": 53}}})
+        market.ranking = lambda day, window, period: {
+            "signalDate": day,
+            "candidates": [{"code": "2330", "gapPct": 35}] if day == signal else [],
+        }
+        self.assertTrue(add_long_accounts(ledger, market, days, set(days)))
+        self.assertFalse(add_long_accounts(ledger, market, days, set(days)))
+        self.assertEqual(ledger["accounts"][:3], original["accounts"])
+        self.assertEqual(ledger["accountD"], original["accountD"])
+        self.assertEqual(ledger["valuation"], original["valuation"])
+        e, f, g = ledger["accounts"][3:]
+        self.assertEqual([len(a["trades"]) for a in (e, f, g)], [1, 0, 0])
+        self.assertEqual(e["trades"][0]["date"], execute)
+        self.assertEqual(ledger["valuation120"]["closeTwdByCode"], {"2330": 53})
 
 
 if __name__ == "__main__":

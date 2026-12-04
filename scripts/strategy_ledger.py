@@ -1,4 +1,4 @@
-"""Carry forward the private 60-session strategy ledger using the radar's price data."""
+"""Carry forward the private strategy ledger using the radar's price data."""
 
 import argparse
 from copy import deepcopy
@@ -16,7 +16,11 @@ from listed_daily import SITE, SYNC, PrivateStore, connect, stock_dates
 LEDGER = SYNC + "?dataset=strategy-ledger"
 LOT = 1000
 WINDOW = 60
-ACCOUNTS = {"A": 0.30, "B": 0.40, "C": 0.50}
+LONG_WINDOW = 120
+ACCOUNTS = {
+    WINDOW: {"A": 0.30, "B": 0.40, "C": 0.50},
+    LONG_WINDOW: {"E": 0.30, "F": 0.40, "G": 0.50},
+}
 
 
 def price(value):
@@ -29,11 +33,18 @@ def dollars(value):
 
 def validate(ledger):
     accounts = ledger["accounts"]
-    if {item["account"]: item["threshold"] for item in accounts} != ACCOUNTS or len(accounts) != 3:
-        raise ValueError("Expected the existing A, B and C accounts with their original thresholds")
+    actual = {item["account"]: item["threshold"] for item in accounts}
+    legacy = ACCOUNTS[WINDOW]
+    extended = {**legacy, **ACCOUNTS[LONG_WINDOW]}
+    if len(actual) != len(accounts) or actual not in (legacy, extended):
+        raise ValueError("The strategy accounts or their thresholds are invalid")
+    if actual == extended and ledger["valuation120"]["date"] != ledger["valuation"]["date"]:
+        raise ValueError("The two strategy groups have inconsistent trading dates")
     if ledger["accountD"]["ticker"] != "0050" or not price(ledger["accountD"]["entryPriceTwd"]):
         raise ValueError("Expected the existing 0050 benchmark")
     for account in accounts:
+        if account["account"] in ACCOUNTS[LONG_WINDOW] and account.get("costPeriod") != LONG_WINDOW:
+            raise ValueError("Expected a 120-session cost period for E, F and G")
         codes = [item["code"] for item in account["holdings"]]
         if account["cashTwd"] < 0 or len(set(codes)) != len(codes):
             raise ValueError("Ledger balance or position list is invalid")
@@ -48,8 +59,8 @@ def official(path, version=None):
         return json.load(response)
 
 
-def estimated_cost(rows, window):
-    if len(window) != WINDOW:
+def estimated_cost(rows, window, period=WINDOW):
+    if len(window) != period:
         return None
     values = [rows.get(day) for day in window]
     if any(not r or not price(r.get("volume")) or not price(r.get("amount")) or
@@ -63,9 +74,11 @@ class Market:
     def __init__(self, listed, manifest, ranks):
         self.listed = listed
         self.manifest = manifest
-        self.ranks = {row["date"]: row for row in ranks}
-        if manifest["days"][-1] != manifest["asof"] or max(self.ranks) != manifest["asof"]:
-            raise ValueError("The official calendar and 60-session rankings are still synchronizing")
+        self.ranks = {period: {row["date"]: row for row in rows} for period, rows in ranks.items()}
+        if manifest["days"][-1] != manifest["asof"] or any(
+            max(rows, default=None) != manifest["asof"] for rows in self.ranks.values()
+        ):
+            raise ValueError("The official calendar and strategy rankings are still synchronizing")
 
     @cache
     def history(self, code):
@@ -77,7 +90,7 @@ class Market:
             return {}
         return {row["date"]: row for row in stock["rows"]}
 
-    def ranking(self, day, window):
+    def ranking(self, day, window, period=WINDOW):
         candidates = []
         eligible = 0
         for code, stock in self.listed.items():
@@ -85,16 +98,16 @@ class Market:
                 continue
             rows = self.history(code)
             close = rows.get(day, {}).get("close")
-            cost = estimated_cost(rows, window)
+            cost = estimated_cost(rows, window, period)
             if not price(close) or not price(cost):
                 continue
             eligible += 1
             if cost > close:
                 candidates.append(dict(code=code, name=stock["name"], market="上市", closeTwd=close,
                                        estimatedCostTwd=cost, gapPct=100 * (cost / close - 1)))
-        otc = self.ranks.get(day)
+        otc = self.ranks[period].get(day)
         if eligible < 800 or not otc or not otc["top"]:
-            raise ValueError(f"{day} 市場排行涵蓋不足，保留原帳本")
+            raise ValueError(f"{day} 的 {period} 日市場排行涵蓋不足，保留原帳本")
         candidates.extend(dict(code=row["code"], name=row["name"], market="上櫃", closeTwd=row["close"],
                                estimatedCostTwd=row["c"], gapPct=row["higher"]) for row in otc["top"])
         combined = sorted(candidates, key=lambda x: (-x["gapPct"], x["code"]))[:10]
@@ -130,23 +143,31 @@ def trade(account, day, code, side, shares, quote, assumptions):
     return True
 
 
-def advance_day(ledger, market, day, previous, days):
-    prior_window = days[days.index(previous) + 1 - WINDOW:days.index(previous) + 1]
-    window = days[days.index(day) + 1 - WINDOW:days.index(day) + 1]
-    plan = ledger["nextOpeningPlan"]
+def trailing_days(days, day, period):
+    end = days.index(day) + 1
+    return days[max(0, end - period):end]
+
+
+def advance_day(ledger, market, day, previous, days, period=WINDOW):
+    suffix = "" if period == WINDOW else str(period)
+    prior_window = trailing_days(days, previous, period)
+    window = trailing_days(days, day, period)
+    plan = ledger["nextOpeningPlan" + suffix]
     if plan["signalDate"] != previous or plan.get("executionDate", day) != day:
         raise ValueError(f"{day} 前一交易日的買進計畫缺漏")
-    next_plan = market.ranking(day, window)
+    next_plan = market.ranking(day, window, period)
     assumptions = ledger["buyFeeAssumptions"]
     missing_opens = set()
     missing_cost = set()
     marked = {}
     for account in ledger["accounts"]:
+        if account["account"] not in ACCOUNTS[period]:
+            continue
         threshold = account["threshold"]
         sold = set()
         for holding in account["holdings"][:]:
             code = holding["code"]
-            cost = estimated_cost(market.history(code), prior_window)
+            cost = estimated_cost(market.history(code), prior_window, period)
             if cost is None:
                 missing_cost.add(code)
                 continue
@@ -178,17 +199,42 @@ def advance_day(ledger, market, day, previous, days):
             close = market.history(code).get(day, {}).get("close")
             if price(close):
                 marked[code] = close
-    valuation = ledger.setdefault("valuation", {})
-    ledger.setdefault("valuationHistory", {})[valuation["date"]] = deepcopy(valuation)
-    ledger["valuation"] = dict(date=day, closeTwdByCode=marked)
-    ledger.setdefault("signalHistory", {})[previous] = plan
-    ledger["nextOpeningPlan"] = next_plan
-    close = market.history("0050").get(day, {}).get("close")
-    if price(close):
-        ledger["accountD"].update(closeTwd=close, valuationDate=day)
-    ledger.setdefault("sessionStatus", {})[day] = {
+    valuation = ledger["valuation" + suffix]
+    ledger.setdefault("valuationHistory" + suffix, {})[valuation["date"]] = deepcopy(valuation)
+    ledger["valuation" + suffix] = dict(date=day, closeTwdByCode=marked)
+    ledger.setdefault("signalHistory" + suffix, {})[previous] = plan
+    ledger["nextOpeningPlan" + suffix] = next_plan
+    if period == WINDOW:
+        close = market.history("0050").get(day, {}).get("close")
+        if price(close):
+            ledger["accountD"].update(closeTwd=close, valuationDate=day)
+    ledger.setdefault("sessionStatus" + suffix, {})[day] = {
         "missingOpeningQuotes": sorted(missing_opens), "missingHoldingCosts": sorted(missing_cost)
     }
+
+
+def add_long_accounts(ledger, market, days, available):
+    if any(account["account"] in ACCOUNTS[LONG_WINDOW] for account in ledger["accounts"]):
+        return False
+    signal = ledger["firstSignalDate"]
+    executed = ledger["earliestExecutionDate"]
+    through = ledger["valuation"]["date"]
+    start = days.index(signal)
+    end = days.index(through)
+    sessions = days[start + 1:end + 1]
+    if not sessions or sessions[0] != executed or not set([signal, *sessions]) <= available:
+        raise ValueError("上市行情缺少起始區間，暫停建立 120 日帳號")
+    capital = ledger["initialCapitalPerAccountTwd"]
+    for account, threshold in ACCOUNTS[LONG_WINDOW].items():
+        ledger["accounts"].append(dict(account=account, threshold=threshold, cashTwd=capital, holdings=[],
+                                       trades=[], feesAndTaxTwd=0, costPeriod=LONG_WINDOW,
+                                       firstSignalDate=signal, earliestExecutionDate=executed))
+    ledger["valuation120"] = dict(date=signal, closeTwdByCode={})
+    window = trailing_days(days, signal, LONG_WINDOW)
+    ledger["nextOpeningPlan120"] = market.ranking(signal, window, LONG_WINDOW)
+    for day in sessions:
+        advance_day(ledger, market, day, ledger["valuation120"]["date"], days, LONG_WINDOW)
+    return True
 
 
 def main():
@@ -211,7 +257,9 @@ def main():
     validate(data)
     listed, _ = store.read(SYNC)
     manifest = official("manifest.json")
-    market = Market(listed, manifest, official("ranks/60-stocks.json", manifest["generated"]))
+    market = Market(listed, manifest, {
+        period: official(f"ranks/{period}-stocks.json", manifest["generated"]) for period in ACCOUNTS
+    })
     if official("manifest.json")["generated"] != manifest["generated"]:
         raise ValueError("Official market data changed during the ledger update")
     previous = data["valuation"]["date"]
@@ -219,21 +267,25 @@ def main():
     days = manifest["days"]
     if previous not in days:
         raise ValueError("The last ledger date is missing from the official calendar")
+    migrated = add_long_accounts(data, market, days, available)
     pending = days[days.index(previous) + 1:]
     for day in pending:
         if day not in available:
             print(f"Waiting for private listed prices for {day}.")
             break
-        advance_day(data, market, day, data["valuation"]["date"], days)
-    if data["valuation"]["date"] == previous:
+        for period, suffix in ((WINDOW, ""), (LONG_WINDOW, "120")):
+            advance_day(data, market, day, data["valuation" + suffix]["date"], days, period)
+    if not migrated and data["valuation"]["date"] == previous:
         print(f"No new common trading session after {previous}.")
         return
     if official("manifest.json")["generated"] != manifest["generated"]:
         raise ValueError("Official market data changed while generating trades")
-    saved = store.write(LEDGER, data, revision)
+    saved = store.write(LEDGER, validate(data), revision)
     for _ in range(9):
         current, current_revision = store.read(LEDGER)
         if current_revision == saved and current == data:
+            if migrated:
+                print("Added E, F and G using the original strategy start date and 120-session prices.")
             print(f'Private strategy ledger verified through {data["valuation"]["date"]}.')
             return
         time.sleep(10)

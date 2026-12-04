@@ -7,13 +7,13 @@
   const finite = value => typeof value === 'number' && Number.isFinite(value);
   const records = value => Array.isArray(value) && value.every(row => row && typeof row === 'object');
   function validate(data) {
-    if (!data || !records(data.accounts) || data.accounts.length !== 3 ||
-        !['A','B','C'].every(id => data.accounts.filter(a => a.account === id).length === 1) ||
+    const ids = data?.accounts?.map?.(a => a?.account).sort().join('');
+    if (!data || !records(data.accounts) || !['ABC', 'ABCEFG'].includes(ids) ||
         !data.accounts.every(a => finite(a.cashTwd) && a.cashTwd >= 0 && finite(a.threshold) &&
           records(a.holdings) && records(a.trades) &&
           a.holdings.every(h => typeof h.code === 'string' && Number.isInteger(h.shares) && h.shares > 0 &&
             finite(h.costIncludingFeeTwd) && h.costIncludingFeeTwd > 0))) {
-      throw new Error('帳本格式有誤，請選擇 A／B／C 模擬帳本 JSON。');
+      throw new Error('私人模擬帳本格式有誤。');
     }
     return data;
   }
@@ -35,9 +35,9 @@
       row.forEach(value => add(tr, 'td', value));
     }
   }
-  function render(data) {
+  function evidenceByCode(snapshots) {
     const evidence = new Map();
-    for (const snapshot of [data.rankingEvidence, ...Object.values(data.signalHistory || {}), data.nextOpeningPlan]) {
+    for (const snapshot of snapshots) {
       for (const row of (records(snapshot?.candidates) ? snapshot.candidates : [])) {
         const date = snapshot.date || snapshot.signalDate || '';
         if (!evidence.has(row.code) || date >= evidence.get(row.code).date) {
@@ -45,15 +45,23 @@
         }
       }
     }
-    const valuation = data.valuation;
+    return evidence;
+  }
+  function render(data) {
+    const evidence60 = evidenceByCode([data.rankingEvidence, ...Object.values(data.signalHistory || {}), data.nextOpeningPlan]);
+    const evidence120 = evidenceByCode([...Object.values(data.signalHistory120 || {}), data.nextOpeningPlan120]);
     const fragment = document.createDocumentFragment();
-    const stockLabel = code => [code, evidence.get(code)?.name].filter(Boolean).join(' ');
     for (const account of data.accounts) {
+      const long = account.costPeriod === 120;
+      const evidence = long ? evidence120 : evidence60;
+      const valuation = long ? data.valuation120 : data.valuation;
+      const stockLabel = code => [code, evidence.get(code)?.name].filter(Boolean).join(' ');
       const accountDetails = add(fragment, 'details', '');
       accountDetails.className = 'ledger-account';
       accountDetails.dataset.account = account.account;
       const summary = add(accountDetails, 'summary', '');
-      add(summary, 'strong', account.account + ' 帳號（' + number.format(account.threshold * 100) + '%）');
+      add(summary, 'strong', account.account + ' 帳號（' + number.format(account.threshold * 100) +
+        '% · ' + (long ? '120' : '60') + ' 日）');
       const section = add(accountDetails, 'div', '');
       section.className = 'ledger-account-body';
       const closeByCode = valuation?.closeTwdByCode || {};
@@ -68,6 +76,9 @@
         label.append(document.createTextNode('持股市值 ' + number.format(marketValue) + ' 元 · ' + valuation.date + ' 收盤'));
       }
       add(section, 'p', '現金 ' + number.format(account.cashTwd) + ' 元 · ' + account.holdings.length + ' 檔持股 · ' + account.trades.length + ' 筆成交');
+      const signalDay = account.firstSignalDate || data.firstSignalDate;
+      const executionDay = account.earliestExecutionDate || data.earliestExecutionDate;
+      if (signalDay && executionDay) add(section, 'p', '起始訊號 ' + signalDay + ' · 首次可成交日 ' + executionDay);
       if (account.holdings.length) {
         table(section, ['股票','股數','持有成本（元／股）','外資估算成本（元／股）','差異率','外資成本日期'],
           account.holdings.map(h => {
@@ -93,6 +104,8 @@
       const accountDetails = add(fragment, 'details', '');
       accountDetails.className = 'ledger-account';
       accountDetails.dataset.account = 'D';
+      const firstLong = fragment.querySelector('[data-account="E"]');
+      if (firstLong) fragment.insertBefore(accountDetails, firstLong);
       const summary = add(accountDetails, 'summary', '');
       add(summary, 'strong', 'D 帳號（0050 基準）');
       const section = add(accountDetails, 'div', '');
@@ -132,9 +145,12 @@
         render(data);
         const day = data.valuation?.date || '—';
         const gaps = data.sessionStatus?.[day];
+        const longGaps = data.sessionStatus120?.[day];
         const notes = ['估值 ' + day + ' 收盤', '差異率以含買進手續費的持有成本為分母。'];
         if (gaps?.missingOpeningQuotes?.length) notes.push('缺開盤價：' + gaps.missingOpeningQuotes.join('、'));
         if (gaps?.missingHoldingCosts?.length) notes.push('缺完整 60 日持股成本：' + gaps.missingHoldingCosts.join('、'));
+        if (longGaps?.missingOpeningQuotes?.length) notes.push('120 日帳號缺開盤價：' + longGaps.missingOpeningQuotes.join('、'));
+        if (longGaps?.missingHoldingCosts?.length) notes.push('缺完整 120 日持股成本：' + longGaps.missingHoldingCosts.join('、'));
         status.textContent = notes.join(' · ');
       } catch {
         status.textContent = '私人帳本暫時無法更新，請稍後重試。';
