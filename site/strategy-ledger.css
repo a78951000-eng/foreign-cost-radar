@@ -19,6 +19,14 @@
 }
 #ledgerContent .ledger-account > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 #ledgerContent .ledger-account > summary strong { font-size: 1.1em; }
-#ledgerContent .ledger-account-total { min-width: 0; font-variant-numeric: tabular-nums; }
+#ledgerContent .ledger-account-metrics {
+  display: grid;
+  grid-template-columns: minmax(10em, max-content) minmax(8em, max-content) minmax(7em, max-content) max-content;
+  gap: 0.65em;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 600px) {
+  #ledgerContent .ledger-account-metrics { display: flex; }
+}
 #ledgerContent .ledger-account[open] > summary { border-bottom: 1px solid #415264; }
 #ledgerContent .ledger-account-body { padding-bottom: 12px; }

@@ -3,6 +3,7 @@
   const status = document.getElementById('ledgerStatus');
   const content = document.getElementById('ledgerContent');
   const number = new Intl.NumberFormat('zh-TW', {maximumFractionDigits: 3});
+  const signedWhole = new Intl.NumberFormat('zh-TW', {maximumFractionDigits: 0, signDisplay:'exceptZero'});
   const pct = new Intl.NumberFormat('zh-TW', {style:'percent', minimumFractionDigits:2, signDisplay:'exceptZero'});
   const finite = value => typeof value === 'number' && Number.isFinite(value);
   const records = value => Array.isArray(value) && value.every(row => row && typeof row === 'object');
@@ -22,6 +23,17 @@
     el.textContent = text;
     parent.append(el);
     return el;
+  }
+  function addAccountMetrics(summary, assets, capital, sales) {
+    const metrics = add(summary, 'span', '');
+    metrics.className = 'ledger-account-metrics';
+    const total = finite(assets) ? number.format(Math.round(assets)) + ' 元' : '待補收盤價';
+    add(metrics, 'span', '總資產 ' + total).className = 'ledger-account-total';
+    const profit = finite(assets) && finite(capital) && capital > 0 ? assets - capital : NaN;
+    const color = profit > 0 ? 'up' : profit < 0 ? 'down' : '';
+    add(metrics, 'span', '盈虧 ' + (finite(profit) ? signedWhole.format(profit) + ' 元' : '—')).className = color;
+    add(metrics, 'span', '盈虧率 ' + (finite(profit) ? pct.format(profit / capital) : '—')).className = color;
+    add(metrics, 'span', '賣出 ' + number.format(sales) + ' 次');
   }
   function table(parent, headers, rows) {
     const wrap = add(parent, 'div', '');
@@ -69,9 +81,10 @@
       const priced = !account.holdings.length || (valuation?.date >= latestTrade &&
         account.holdings.every(h => finite(closeByCode[h.code]) && closeByCode[h.code] > 0));
       const marketValue = priced ? account.holdings.reduce((sum, h) => sum + h.shares * closeByCode[h.code], 0) : null;
-      const total = priced ? number.format(Math.round(account.cashTwd + marketValue)) + ' 元' : '待補收盤價';
+      const assets = priced ? account.cashTwd + marketValue : NaN;
       const label = add(section, 'p', '');
-      add(summary, 'span', '總資產 ' + total).className = 'ledger-account-total';
+      addAccountMetrics(summary, assets, data.initialCapitalPerAccountTwd,
+        account.trades.filter(trade => trade.side === 'sell').length);
       if (priced && account.holdings.length) {
         label.append(document.createTextNode('持股市值 ' + number.format(marketValue) + ' 元 · ' + valuation.date + ' 收盤'));
       }
@@ -112,7 +125,7 @@
       section.className = 'ledger-account-body';
       const shares = benchmark.capitalTwd / benchmark.entryPriceTwd;
       const asset = shares * benchmark.closeTwd;
-      add(summary, 'span', '總資產 ' + number.format(Math.round(asset)) + ' 元').className = 'ledger-account-total';
+      addAccountMetrics(summary, asset, benchmark.capitalTwd, 0);
       add(section, 'p', '現金 0 元 · 累積報酬 ' + pct.format(asset / benchmark.capitalTwd - 1) + ' · ' + benchmark.valuationDate + ' 收盤');
       table(section, ['標的','買進日','期初本金（元）','買進價（元／股）','理論股數','估值收盤價（元／股）'],
         [['0050 元大台灣50', benchmark.entryDate, number.format(benchmark.capitalTwd),
