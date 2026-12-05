@@ -26,14 +26,63 @@
   }
   function addAccountMetrics(summary, assets, capital, sales) {
     const total = finite(assets) ? number.format(Math.round(assets)) + ' 元' : '待補收盤價';
-    add(summary, 'span', '總資產 ' + total).className = 'ledger-account-total';
-    const metrics = add(summary, 'span', '');
-    metrics.className = 'ledger-account-metrics';
     const profit = finite(assets) && finite(capital) && capital > 0 ? assets - capital : NaN;
+    const rate = profit / capital;
     const color = profit > 0 ? 'up' : profit < 0 ? 'down' : '';
-    const profitLabel = finite(profit) ? signedWhole.format(profit) + ' 元(' + pct.format(profit / capital) + ')' : '—';
-    add(metrics, 'span', '盈虧 ' + profitLabel).className = color;
-    add(metrics, 'span', '賣出 ' + number.format(sales) + ' 次');
+    const values = add(summary, 'span', '');
+    values.className = 'ledger-account-values';
+    const totalValue = add(values, 'strong', total);
+    totalValue.className = 'ledger-account-total';
+    totalValue.setAttribute('aria-label', '總資產 ' + total);
+    add(values, 'span', finite(profit) ? signedWhole.format(profit) + ' 元' : '—').className = color;
+    const track = add(summary, 'span', '');
+    track.className = 'ledger-return';
+    const bar = add(track, 'span', '');
+    bar.className = 'ledger-return-track';
+    bar.setAttribute('aria-hidden', 'true');
+    add(bar, 'i', '').style.width = finite(rate) ? Math.max(0, Math.min(100, 100 + rate * 100)) + '%' : '0%';
+    add(track, 'span', finite(rate) ? pct.format(rate) : '—').className = color;
+    add(summary.querySelector('.ledger-account-label'), 'small', '賣出 ' + number.format(sales) + ' 次');
+    summary.parentNode.dataset.return = finite(rate) ? rate : '';
+  }
+  function addAccountHeading(summary, id, label) {
+    add(summary, 'span', id).className = 'ledger-account-id';
+    const heading = add(summary, 'span', '');
+    heading.className = 'ledger-account-label';
+    add(heading, 'strong', label);
+  }
+  function sortAccounts() {
+    const mode = document.querySelector('#ledgerSort input:checked').value;
+    const cards = [...content.children];
+    const score = card => card.dataset.return === '' ? -Infinity : Number(card.dataset.return);
+    cards.sort((a, b) => (mode === 'performance' ? score(b) - score(a) : 0) || a.dataset.account.localeCompare(b.dataset.account));
+    let previous, rank = 0;
+    cards.forEach((card, index) => {
+      const value = score(card);
+      if (value !== previous) rank = index + 1;
+      previous = value;
+      const badge = card.querySelector('.ledger-account-id');
+      badge.textContent = mode === 'performance' && finite(value) ? rank + ' · ' + card.dataset.account : card.dataset.account;
+      content.append(card);
+    });
+  }
+  function renderHighlights() {
+    const panel = document.getElementById('ledgerHighlights');
+    const strategies = [...content.children].filter(x => x.dataset.account !== 'D' && x.dataset.return !== '');
+    const best = Math.max(...strategies.map(x => Number(x.dataset.return)));
+    const top = strategies.filter(x => Number(x.dataset.return) === best);
+    const label = top.map(x => x.dataset.account).join('、');
+    const d = content.querySelector('[data-account="D"]');
+    panel.replaceChildren();
+    for (const [title, heading, value] of [
+      ['最佳選股策略', label ? label + ' 帳號' : '待估值', best],
+      ['0050 比較基準', 'D 帳號', d?.dataset.return ? Number(d.dataset.return) : NaN]
+    ]) {
+      const item = add(panel, 'div', '');
+      add(item, 'span', title);
+      add(item, 'strong', heading);
+      add(item, 'span', finite(value) ? pct.format(value) : '—').className = value > 0 ? 'up' : value < 0 ? 'down' : '';
+    }
   }
   function table(parent, headers, rows) {
     const wrap = add(parent, 'div', '');
@@ -72,8 +121,8 @@
       accountDetails.className = 'ledger-account';
       accountDetails.dataset.account = account.account;
       const summary = add(accountDetails, 'summary', '');
-      add(summary, 'strong', account.account + ' 帳號（' + number.format(account.threshold * 100) +
-        '% · ' + (long ? '120' : '60') + ' 日）');
+      addAccountHeading(summary, account.account, number.format(account.threshold * 100) +
+        '% · ' + (long ? '120' : '60') + ' 日');
       const section = add(accountDetails, 'div', '');
       section.className = 'ledger-account-body';
       const closeByCode = valuation?.closeTwdByCode || {};
@@ -120,7 +169,7 @@
       const firstLong = fragment.querySelector('[data-account="E"]');
       if (firstLong) fragment.insertBefore(accountDetails, firstLong);
       const summary = add(accountDetails, 'summary', '');
-      add(summary, 'strong', 'D 帳號（0050 基準）');
+      addAccountHeading(summary, 'D', '0050 基準');
       const section = add(accountDetails, 'div', '');
       section.className = 'ledger-account-body';
       const shares = benchmark.capitalTwd / benchmark.entryPriceTwd;
@@ -135,6 +184,9 @@
     const expanded = new Set([...content.querySelectorAll('.ledger-account[open]')].map(x => x.dataset.account));
     for (const el of fragment.querySelectorAll('.ledger-account')) el.open = expanded.has(el.dataset.account);
     content.replaceChildren(fragment);
+    sortAccounts();
+    renderHighlights();
+    LedgerPerformanceChart.render(data.performance);
   }
 
   let pending;
@@ -144,6 +196,7 @@
       try {
         if (!await PrivateListedSync.profile()) {
           content.replaceChildren();
+          document.getElementById('ledgerDashboard').classList.add('hidden');
           status.replaceChildren('請先配對私人同步。 ', Object.assign(document.createElement('a'), {
             href: '/private-sync', textContent: '管理私人同步'
           }));
@@ -156,10 +209,11 @@
         }
         const data = validate(snapshot);
         render(data);
+        document.getElementById('ledgerDashboard').classList.remove('hidden');
         const day = data.valuation?.date || '—';
         const gaps = data.sessionStatus?.[day];
         const longGaps = data.sessionStatus120?.[day];
-        const notes = ['估值 ' + day + ' 收盤', '差異率以含買進手續費的持有成本為分母。'];
+        const notes = ['估值 ' + day + ' 收盤'];
         if (gaps?.missingOpeningQuotes?.length) notes.push('缺開盤價：' + gaps.missingOpeningQuotes.join('、'));
         if (gaps?.missingHoldingCosts?.length) notes.push('缺完整 60 日持股成本：' + gaps.missingHoldingCosts.join('、'));
         if (longGaps?.missingOpeningQuotes?.length) notes.push('120 日帳號缺開盤價：' + longGaps.missingOpeningQuotes.join('、'));
@@ -176,6 +230,7 @@
   };
   document.querySelector('[data-page="ledger"]').addEventListener('click', refresh);
   document.getElementById('ledgerRefresh').addEventListener('click', refresh);
+  document.getElementById('ledgerSort').addEventListener('change', sortAccounts);
   document.addEventListener('visibilitychange', refreshVisible);
   window.addEventListener('pageshow', refreshVisible);
 })();

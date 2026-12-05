@@ -11,6 +11,7 @@ import re
 import time
 
 from listed_daily import SITE, SYNC, PrivateStore, connect, stock_dates
+from ledger_performance import update_performance
 
 
 LEDGER = SYNC + "?dataset=strategy-ledger"
@@ -275,7 +276,8 @@ def main():
             break
         for period, suffix in ((WINDOW, ""), (LONG_WINDOW, "120")):
             advance_day(data, market, day, data["valuation" + suffix]["date"], days, period)
-    if not migrated and data["valuation"]["date"] == previous:
+    performance_updated = update_performance(data, market, days)
+    if not migrated and not performance_updated and data["valuation"]["date"] == previous:
         print(f"No new common trading session after {previous}.")
         return
     if official("manifest.json")["generated"] != manifest["generated"]:
@@ -286,6 +288,8 @@ def main():
         if current_revision == saved and current == data:
             if migrated:
                 print("Added E, F and G using the original strategy start date and 120-session prices.")
+            if performance_updated:
+                print(f'Verified performance observations for {len(data["performance"]["closes"])} close-of-session date(s).')
             print(f'Private strategy ledger verified through {data["valuation"]["date"]}.')
             return
         time.sleep(10)

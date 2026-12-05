@@ -3,6 +3,7 @@ from datetime import date, timedelta
 import unittest
 
 from strategy_ledger import add_long_accounts, advance_day, estimated_cost, trade
+from ledger_performance import account_closes
 
 
 class MarketFixture:
@@ -17,6 +18,21 @@ class MarketFixture:
 
 
 class StrategyLedgerTests(unittest.TestCase):
+    def test_daily_assets_replay_fills_and_skip_unquoted_holdings(self):
+        capital = 100_000
+        account = {"cashTwd": capital, "holdings": [], "trades": []}
+        fees = {"minimumTwd": 20, "rate": 0.001425}
+        dates = ["2026-12-04", "2026-12-07", "2026-12-08"]
+        trade(account, dates[0], "2434", "buy", 1000, 36.10, fees)
+        trade(account, dates[2], "2434", "sell", 1000, 40, fees)
+        marks = {
+            dates[0]: {"closeTwdByCode": {"2434": 35.4}},
+            dates[1]: {"closeTwdByCode": {}},
+            dates[2]: {"closeTwdByCode": {}},
+        }
+        self.assertEqual(account_closes(account, capital, marks, dates),
+                         {dates[0]: 99_249, dates[2]: 103_672})
+
     def test_preserves_existing_cost_and_books_one_round_trip(self):
         fees = {"minimumTwd": 20, "rate": 0.001425}
         account = {"cashTwd": 100_000, "holdings": [], "trades": [], "feesAndTaxTwd": 0}
