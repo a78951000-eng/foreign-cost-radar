@@ -31,8 +31,8 @@
     metrics.className = 'ledger-account-metrics';
     const profit = finite(assets) && finite(capital) && capital > 0 ? assets - capital : NaN;
     const color = profit > 0 ? 'up' : profit < 0 ? 'down' : '';
-    add(metrics, 'span', '盈虧 ' + (finite(profit) ? signedWhole.format(profit) + ' 元' : '—')).className = color;
-    add(metrics, 'span', '盈虧率 ' + (finite(profit) ? pct.format(profit / capital) : '—')).className = color;
+    const profitLabel = finite(profit) ? signedWhole.format(profit) + ' 元(' + pct.format(profit / capital) + ')' : '—';
+    add(metrics, 'span', '盈虧 ' + profitLabel).className = color;
     add(metrics, 'span', '賣出 ' + number.format(sales) + ' 次');
   }
   function table(parent, headers, rows) {

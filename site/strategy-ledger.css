@@ -19,7 +19,7 @@
 #ledgerContent .ledger-account-metrics { font-variant-numeric: tabular-nums; }
 #ledgerContent .ledger-account-metrics {
   display: grid;
-  grid-template-columns: minmax(8em, max-content) minmax(7em, max-content) max-content;
+  grid-template-columns: minmax(15em, max-content) max-content;
   gap: 0.65em;
 }
 @media (max-width: 840px) {
@@ -33,7 +33,7 @@
   }
   #ledgerContent .ledger-account-metrics {
     grid-column: 2 / -1;
-    grid-template-columns: repeat(2, minmax(max-content, 1fr)) max-content;
+    grid-template-columns: minmax(max-content, 1fr) max-content;
   }
 }
 #ledgerContent .ledger-account[open] > summary { border-bottom: 1px solid #415264; }
