@@ -25,10 +25,10 @@
     return el;
   }
   function addAccountMetrics(summary, assets, capital, sales) {
+    const total = finite(assets) ? number.format(Math.round(assets)) + ' 元' : '待補收盤價';
+    add(summary, 'span', '總資產 ' + total).className = 'ledger-account-total';
     const metrics = add(summary, 'span', '');
     metrics.className = 'ledger-account-metrics';
-    const total = finite(assets) ? number.format(Math.round(assets)) + ' 元' : '待補收盤價';
-    add(metrics, 'span', '總資產 ' + total).className = 'ledger-account-total';
     const profit = finite(assets) && finite(capital) && capital > 0 ? assets - capital : NaN;
     const color = profit > 0 ? 'up' : profit < 0 ? 'down' : '';
     add(metrics, 'span', '盈虧 ' + (finite(profit) ? signedWhole.format(profit) + ' 元' : '—')).className = color;

@@ -3,7 +3,7 @@
   cursor: pointer;
   padding: 14px 0;
   display: grid;
-  grid-template-columns: 0.8em 13em minmax(max-content, 1fr);
+  grid-template-columns: 0.8em 13em minmax(10em, max-content) minmax(max-content, 1fr);
   align-items: baseline;
   gap: 0.5em;
   list-style: none;
@@ -15,26 +15,25 @@
 #ledgerContent .ledger-account[open] > summary::before { content: '▾'; }
 #ledgerContent .ledger-account > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 #ledgerContent .ledger-account > summary strong { font-size: 1.1em; }
+#ledgerContent .ledger-account-total,
+#ledgerContent .ledger-account-metrics { font-variant-numeric: tabular-nums; }
 #ledgerContent .ledger-account-metrics {
   display: grid;
-  grid-template-columns: minmax(10em, max-content) minmax(8em, max-content) minmax(7em, max-content) max-content;
+  grid-template-columns: minmax(8em, max-content) minmax(7em, max-content) max-content;
   gap: 0.65em;
-  font-variant-numeric: tabular-nums;
 }
 @media (max-width: 840px) {
   #ledgerContent .ledger-account { padding-inline: 10px; }
   #ledgerContent .ledger-account > summary {
-    grid-template-columns: 0.8em minmax(0, 1fr);
-    padding-block: 11px;
-    gap: 0.4em 0.55em;
+    grid-template-columns: 0.8em minmax(0, 1fr) max-content;
+    padding-block: 9px;
+    gap: 0.38em 0.55em;
     overflow-x: visible;
-    font-size: clamp(12px, 3.6vw, 16px);
+    font-size: clamp(11px, 3.4vw, 14px);
   }
   #ledgerContent .ledger-account-metrics {
-    grid-column: 2;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.32em 0.55em;
-    white-space: normal;
+    grid-column: 2 / -1;
+    grid-template-columns: repeat(2, minmax(max-content, 1fr)) max-content;
   }
 }
 #ledgerContent .ledger-account[open] > summary { border-bottom: 1px solid #415264; }
