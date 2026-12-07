@@ -10,6 +10,14 @@
 </style></head><body>
 <header><div class="top"><div class="brand"><span class="logo" aria-hidden="true">◉</span><div><b>外資成本雷達</b><br><small>持股成本歷史預覽</small></div></div><a href="/">返回雷達</a></div></header>
 <main class="history-panel">
+<section class="panel" id="fiveYearBuyAverage">
+<div class="row"><h1 class="title">外資五年期間買進均價</h1><button id="fiveYearRefresh" type="button">重新整理排行</button></div>
+<p class="sub">用每日成交金額除以成交股數估算均價，再以每日外資買進股數加權。排名以買進均價相對同一基準日收盤價的差距計算。</p>
+<p id="fiveYearStatus" class="status" role="status">正在讀取私人五年結果…</p>
+<div id="fiveYearQuery" hidden><label for="fiveYearCode">查詢上市普通股</label> <select id="fiveYearCode"></select><div id="fiveYearLookup" class="notice real" aria-live="polite"></div></div>
+<div id="fiveYearRanks"></div>
+<p class="sub">只使用成交及外資買進資料皆可配對的交易日。上市未滿五年者從上市日起算。未還原除權息、分割或減資，† 表示期間有股本異動。籌碼與歷史行情資料來源 FinMind。</p>
+</section>
 <section class="panel"><h1 class="title">私人持股成本資料</h1><p class="sub">載入已驗證的成本結果檔。檔案會在目前的瀏覽器內讀取。</p>
 <div class="history-controls"><label for="historyFile">選擇成本結果 JSON</label><input id="historyFile" type="file" accept="application/json,.json"></div>
 <div class="history-controls" id="historyPrivate" hidden><button id="historyPull">從私人雲端載入</button><button id="historyPush" class="primary" hidden>加密同步這份結果</button></div><p id="historyStatus" class="status" role="status">尚未載入資料。</p></section>
@@ -19,7 +27,7 @@
 <section class="panel"><h2 class="title">外資持股成本趨勢</h2><p class="sub"><span class="legend-line">● 平均成本（推估）</span>　<span class="legend-close">● 收盤價</span></p><canvas id="historyChart" role="img" aria-label="外資平均成本與收盤價趨勢圖"></canvas></section>
 <section class="panel"><div id="historyRanks"></div></section>
 </div></main>
-<script src="/private-listed-sync.js"></script><script>
+<script src="/private-listed-sync.js?v=five-year-buy-average"></script><script defer src="/five-year-buy-average.js?v=1"></script><script>
 const get = id => document.getElementById(id);
 const money = new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2,minimumFractionDigits:2});
 const number = new Intl.NumberFormat('zh-TW',{maximumFractionDigits:0});

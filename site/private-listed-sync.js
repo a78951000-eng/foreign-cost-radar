@@ -198,15 +198,18 @@
       tradingDates(snapshot.data).length + ' 個交易日（最多保留 ' + retainedTradingDays + ' 日） · 同步 ' + time;
   }
 
+  async function pullPrivateReport(dataset) {
+    const config = await profile();
+    if (!config) return null;
+    const res = await request(config, 'GET', { dataset });
+    if (res.status === 404) return null;
+    return decryptSnapshot(await res.arrayBuffer(), config.key);
+  }
+
   globalThis.PrivateListedSync = {
     profile, cached, pull, link, publish, summary, pack, unpack,
-    async strategyLedger() {
-      const config = await profile();
-      if (!config) return null;
-      const res = await request(config, 'GET', { dataset: 'strategy-ledger' });
-      if (res.status === 404) return null;
-      return decryptSnapshot(await res.arrayBuffer(), config.key);
-    },
+    strategyLedger: () => pullPrivateReport('strategy-ledger'),
+    fiveYearBuyAverage: () => pullPrivateReport('five-year-buy-average'),
     readCode: config => [keyPrefix, config.key, config.read].join('.'),
   };
 })();
