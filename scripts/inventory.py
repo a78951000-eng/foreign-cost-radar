@@ -100,17 +100,19 @@ def dataset_rows(db, dataset, ticker="", start="", end="", *, refresh=False, dea
     raise AssertionError("unreachable")
 
 
-def issuer_directory():
-    with urlopen(DIRECTORY,timeout=35) as response:
+def issuer_directory(*, otc=False):
+    url = 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O' if otc else DIRECTORY
+    code_key, date_key, name_key = ('SecuritiesCompanyCode', 'DateOfListing', 'CompanyAbbreviation') if otc else ('公司代號', '上市日期', '公司簡稱')
+    with urlopen(url,timeout=35) as response:
         rows = json.load(response)
     result = {}
     for row in rows:
-        code, listed = row["公司代號"], row["上市日期"]
+        code, listed = row[code_key].strip(), row[date_key].strip()
         if not re.fullmatch(r"[1-9]\d{3}", code) or not re.fullmatch(r"\d{8}", listed):
             continue
-        result[code] = (row["公司簡稱"], datetime.strptime(listed, "%Y%m%d").date().isoformat())
-    if len(result) < 900:
-        raise ValueError("上市公司目錄涵蓋不足")
+        result[code] = (row[name_key].strip(), datetime.strptime(listed, "%Y%m%d").date().isoformat())
+    if len(result) < (700 if otc else 900):
+        raise ValueError("上櫃公司目錄涵蓋不足" if otc else "上市公司目錄涵蓋不足")
     return result
 
 

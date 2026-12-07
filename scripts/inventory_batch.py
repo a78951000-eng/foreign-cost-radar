@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from inventory import START, FEEDS, DownloadPaused, dataset_rows, db_at, issuer_directory, normalise
 
 GROUPS = 24
+OTC_OFFSET = GROUPS
 BOOTSTRAP_END = "2026-12-01"
 HOST = "https://foreign-cost-radar.pages.dev/api/private-listed-sync"
 MAX_BYTES = 16 * 1024 * 1024
@@ -122,12 +123,12 @@ def progress_table(db):
     db.commit()
 
 
-def choose_group(archive, directory, target):
+def choose_group(archive, directory, target, offset=0):
     groups = [[] for _ in range(GROUPS)]
     for code in sorted(directory):
         groups[int(code)%GROUPS].append(code)
     pending = []
-    for group,codes in enumerate(groups):
+    for group,codes in enumerate(groups, start=offset):
         if not codes:
             continue
         headers,_ = archive.request(group,"HEAD")
@@ -141,11 +142,11 @@ def choose_group(archive, directory, target):
     return None
 
 
-def market_progress(archive, directory):
+def market_progress(archive, directory, offset=0):
     eligible = {code for code, (_, listed) in directory.items() if listed<=BOOTSTRAP_END}
     saved = set()
     with TemporaryDirectory() as tmp:
-        for group in sorted({int(code)%GROUPS for code in eligible}):
+        for group in sorted({offset + int(code)%GROUPS for code in eligible}):
             path = Path(tmp)/f"group-{group:02}.sqlite"
             archive.open(group,path)
             if not path.exists():
@@ -153,19 +154,20 @@ def market_progress(archive, directory):
             with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)) as db:
                 saved.update(code for code, in db.execute(
                     "SELECT ticker FROM backfill_progress WHERE through_day>=?",(BOOTSTRAP_END,)
-                ) if code in eligible and int(code)%GROUPS==group)
+                ) if code in eligible and offset + int(code)%GROUPS==group)
     return len(saved),len(eligible)
 
 
-def report_progress(archive, directory):
-    saved,total = market_progress(archive,directory)
+def report_progress(archive, directory, offset=0):
+    saved,total = market_progress(archive,directory,offset)
     if not total:
         raise ValueError("沒有可用的回補名單")
     percent = f"{100*saved/total:.2f}%"
-    print(f"全市場回補進度 {percent}（{saved:,} / {total:,} 檔）",flush=True)
+    market = '上櫃' if offset else '上市'
+    print(f"{market}回補進度 {percent}（{saved:,} / {total:,} 檔）",flush=True)
     if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary_path,"a",encoding="utf-8") as summary:
-            summary.write(f"## 全市場五年歷史回補\n\n**{percent} · {saved:,} / {total:,} 檔**\n\n"
+            summary.write(f"## {market}五年歷史回補\n\n**{percent} · {saved:,} / {total:,} 檔**\n\n"
                           f"以已寫入私人雲端、初次回補涵蓋至 {BOOTSTRAP_END} 的股票計算。"
                           "單日缺漏及網站排行驗證有另外的進度。\n")
 
@@ -264,20 +266,22 @@ def main():
     archive = Archive(token)
     smoke = os.environ.get("INVENTORY_VERIFY_ONE")=="true"
     deadline = time.monotonic()+(5 if smoke else 43)*60
-    directory = issuer_directory()
+    otc = os.environ.get("INVENTORY_MARKET") == "otc"
+    offset = OTC_OFFSET if otc else 0
+    directory = issuer_directory(otc=otc)
     if os.environ.get("INVENTORY_PROGRESS_ONLY")=="true":
-        report_progress(archive,directory)
+        report_progress(archive,directory,offset)
         return
     target = BOOTSTRAP_END
-    batch = choose_group(archive,directory,target)
+    batch = choose_group(archive,directory,target,offset)
     if batch is None:
         target = latest_ready_day(deadline)
-        batch = choose_group(archive,directory,target)
+        batch = choose_group(archive,directory,target,offset)
     if batch is None:
         print("所有分組已取得可用的最新交易日")
     else:
         process_group(archive,*batch,directory,target,deadline,smoke=smoke)
-    report_progress(archive,directory)
+    report_progress(archive,directory,offset)
 
 
 if __name__=="__main__":

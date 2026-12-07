@@ -10,17 +10,21 @@ import sqlite3
 from tempfile import TemporaryDirectory
 import time
 
-from inventory_batch import Archive, BOOTSTRAP_END, GROUPS, START, issuer_directory
+from inventory_batch import Archive, BOOTSTRAP_END, GROUPS, OTC_OFFSET, START, issuer_directory
 from listed_daily import PrivateStore, SYNC
 
 
 RESULT = SYNC + "?dataset=five-year-buy-average"
+COMBINED_RESULT = SYNC + "?dataset=five-year-combined"
 HOLDING_FILTER = [5, 50]
 
+class ArchivePending(ValueError):
+    pass
 
-def eligible_for_rank(row):
+def eligible_for_rank(row, *, complete=False):
     pct = row["holdingPct"]
-    return row["gap"] is not None and pct is not None and HOLDING_FILTER[0] <= pct <= HOLDING_FILTER[1]
+    return (row["gap"] is not None and pct is not None and HOLDING_FILTER[0] <= pct <= HOLDING_FILTER[1]
+            and (not complete or row["pairedDays"] == row["expectedDays"]))
 
 
 def start_of_window(end):
@@ -59,27 +63,41 @@ def aggregate(path, start, end):
     return days, rows, prior
 
 
-def build_report(archive, directory, tmp):
+def build_report(archive, directory, tmp, otc=None):
+    combined = otc is not None
+    if combined and directory.keys() & otc.keys():
+        raise ValueError("上市和上櫃名單有重複代號，請重新取得市場名單")
+    directory = {**directory, **(otc or {})}
     targets = {code: issuer for code, issuer in directory.items() if issuer[1] <= BOOTSTRAP_END}
-    paths = [Path(tmp) / f"group-{group:02}.sqlite" for group in range(GROUPS)]
+    groups = {int(code) % GROUPS + (OTC_OFFSET if combined and code in otc else 0) for code in targets}
+    paths = {group: Path(tmp) / f"group-{group:02}.sqlite" for group in sorted(groups)}
     with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(lambda pair: archive.open(*pair), enumerate(paths)))
+        list(pool.map(lambda pair: archive.open(*pair), ((group, path) for group, path in paths.items() if not path.exists())))
     saved = {}
-    for path in paths:
+    for path in paths.values():
+        if not path.exists():
+            continue
         with read_db(path) as db:
             saved.update(db.execute("SELECT ticker,through_day FROM backfill_progress WHERE through_day IS NOT NULL"))
     if not targets or any(saved.get(code, "") < BOOTSTRAP_END for code in targets):
-        raise ValueError("The initial five-year archive is not yet ready")
+        ready = sum(saved.get(code, "") >= BOOTSTRAP_END for code in targets if not combined or code in otc)
+        total = sum(not combined or code in otc for code in targets)
+        raise ArchivePending(f"五年回補尚未完成（{ready}/{total} 檔）")
     end = min(saved[code] for code in targets)
     start = start_of_window(end)
     with ThreadPoolExecutor(max_workers=4) as pool:
-        aggregates = list(pool.map(lambda path: aggregate(path, start, end), paths))
+        aggregates = list(pool.map(lambda path: aggregate(path, start, end), paths.values()))
     calendar = sorted({day for days, _, _ in aggregates for day in days})
+    if combined:
+        listed_days = {day for group, (days, _, _) in zip(paths, aggregates) if group < OTC_OFFSET for day in days}
+        otc_days = {day for group, (days, _, _) in zip(paths, aggregates) if group >= OTC_OFFSET for day in days}
+        if not calendar or listed_days != otc_days or end != calendar[-1]:
+            raise ArchivePending("上市及上櫃交易日尚未對齊")
     previous_day = next((day for day in reversed(calendar) if day < end), None)
     stocks = []
-    for _, rows, prior in aggregates:
+    for group, (_, rows, prior) in zip(paths, aggregates):
         for code, first, matched, shares, net, weighted, close, holding, action in rows:
-            if code not in targets:
+            if code not in targets or (combined and (code in otc) != (group >= OTC_OFFSET)):
                 continue
             name, listed = targets[code]
             expected = len(calendar) - bisect_left(calendar, max(listed, start))
@@ -91,20 +109,20 @@ def build_report(archive, directory, tmp):
                                previousClose=prior_close if prior_day == previous_day else None,
                                holdingPct=float(holding) if holding is not None else None, capitalEvent=bool(action),
                                gap=round((average / close - 1) * 100, 8) if close and average else None))
+            if combined:
+                stocks[-1]["market"] = "上櫃" if code in otc else "上市"
     return dict(start=start, asof=end, previousDay=previous_day, sessions=len(calendar), archived=len(targets),
                 stocks=sorted(stocks, key=lambda item: item["code"]))
 
 
-def main():
-    archive = Archive(os.environ["INVENTORY_ARCHIVE_TOKEN"].strip())
-    store = PrivateStore(os.environ["PRIVATE_LISTED_SYNC_CODE"].strip())
-    previous, revision = store.read(RESULT, missing=True)
-    with TemporaryDirectory() as tmp:
-        report = build_report(archive, issuer_directory(), tmp)
-    ranked = [row for row in report["stocks"] if eligible_for_rank(row)]
+def publish(store, endpoint, report, *, combined=False):
+    previous, revision = store.read(endpoint, missing=True)
+    ranked = [row for row in report["stocks"] if eligible_for_rank(row, complete=combined)]
     top = sorted((row for row in ranked if row["gap"] > 0),
                  key=lambda row: (-row["gap"], row["code"]))[:10]
     report["holdingFilter"] = HOLDING_FILTER
+    if combined:
+        report["completeOnly"] = True
     history = {**previous.get("rankDays", {})} if previous and previous.get("holdingFilter") == HOLDING_FILTER else {}
     history[report["asof"]] = {"previous": report["previousDay"], "codes": [row["code"] for row in top]}
     report["rankDays"] = history
@@ -113,15 +131,31 @@ def main():
         return
     if previous and report["asof"] < previous["asof"]:
         raise ValueError("The archive checkout returned an older common snapshot")
-    saved = store.write(RESULT, report, revision)
+    saved = store.write(endpoint, report, revision)
     for _ in range(8):
-        actual, actual_revision = store.read(RESULT, missing=True)
+        actual, actual_revision = store.read(endpoint, missing=True)
         if actual_revision == saved and actual == report:
             print(f'Verified private five-year buying average: {report["start"]} to {report["asof"]}; '
                   f'{len(ranked)}/{report["archived"]} eligible after the foreign-ownership filter.')
             return
         time.sleep(8)
     raise RuntimeError("The encrypted results could not be verified")
+
+
+def main():
+    archive = Archive(os.environ["INVENTORY_ARCHIVE_TOKEN"].strip())
+    store = PrivateStore(os.environ["PRIVATE_LISTED_SYNC_CODE"].strip())
+    directory = issuer_directory()
+    with TemporaryDirectory() as tmp:
+        publish(store, RESULT, build_report(archive, directory, tmp))
+        try:
+            combined = build_report(archive, directory, tmp, issuer_directory(otc=True))
+        except ArchivePending as pending:
+            print(f'上市＋上櫃：{pending}')
+            return
+        if not any(row["market"] == "上櫃" and eligible_for_rank(row, complete=True) for row in combined["stocks"]):
+            raise ValueError("上櫃沒有通過五年配對與持股檢查的股票")
+        publish(store, COMBINED_RESULT, combined, combined=True)
 
 
 if __name__ == "__main__":

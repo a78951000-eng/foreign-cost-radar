@@ -6,10 +6,12 @@
   const select = get('fiveYearCode');
   const lookup = get('fiveYearLookup');
   const refresh = get('fiveYearRefresh');
+  const market = get('fiveYearMarket');
   const decimal = new Intl.NumberFormat('zh-TW', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const whole = new Intl.NumberFormat('zh-TW', {maximumFractionDigits: 0});
   const number = (value, suffix = '') => Number.isFinite(value) ? decimal.format(value) + suffix : '—';
   let stocks = new Map();
+  let requestId = 0;
 
   function add(parent, tag, value = '') {
     const el = document.createElement(tag);
@@ -80,6 +82,7 @@
       const name = add(row, 'td');
       add(name, 'span', String(index + 1).padStart(2, '0')).className = 'rankNum' + (index < 3 ? ' lead' : '');
       add(name, 'b', stock.code + ' ' + stock.name + (stock.capitalEvent ? ' †' : ''));
+      if (stock.market) add(name, 'span', ' ' + stock.market + ' ').className = 'rankHistoryHint';
       const info = historyInfo(report, stock.code);
       const hint = add(name, 'span');
       hint.className = 'rankHistoryHint';
@@ -111,40 +114,56 @@
     if (!rows.length) add(add(body, 'tr'), 'td', '沒有符合條件的股票').colSpan = 6;
   }
   async function load() {
+    const currentRequest = ++requestId;
+    const combined = market.value === 'combined';
+    const before = select.value;
+    stocks.clear();
+    output.replaceChildren();
+    lookup.replaceChildren();
+    get('fiveYearQuery').hidden = true;
+    status.textContent = '正在讀取私人五年資料…';
     refresh.disabled = true;
     try {
-      if (!await PrivateListedSync.profile()) {
+      const profile = await PrivateListedSync.profile();
+      if (currentRequest !== requestId) return;
+      if (!profile) {
         status.replaceChildren('這份排行需要私人配對。 ', Object.assign(document.createElement('a'), {
           href: '/private-sync', textContent: '管理私人同步'
         }));
         return;
       }
-      const data = await PrivateListedSync.fiveYearBuyAverage();
-      if (!data) { status.textContent = '等待五年回補存檔產生第一份排行。'; return; }
+      const data = await PrivateListedSync.fiveYearBuyAverage(combined);
+      if (currentRequest !== requestId) return;
+      if (!data) {
+        status.textContent = combined ? '上櫃五年資料回補中，上市＋上櫃排行將在兩市場資料驗證後顯示。'
+          : '等待五年回補存檔產生第一份排行。';
+        return;
+      }
       const [minimum, maximum] = data.holdingFilter || [5, 50];
       const ranked = data.stocks.filter(stock => Number.isFinite(stock.gap) &&
-        Number.isFinite(stock.holdingPct) && stock.holdingPct >= minimum && stock.holdingPct <= maximum);
+        Number.isFinite(stock.holdingPct) && stock.holdingPct >= minimum && stock.holdingPct <= maximum &&
+        (!data.completeOnly || stock.pairedDays === stock.expectedDays));
       status.textContent = data.start + ' ～ ' + data.asof + ' · 共同基準日 ' + data.asof +
         ' · 外資持股 ' + minimum + '%～' + maximum + '%（含） · ' +
-        whole.format(ranked.length) + ' / ' + whole.format(data.archived) + ' 檔納入比較';
+        whole.format(ranked.length) + ' / ' + whole.format(data.archived) + ' 檔納入比較' +
+        (data.completeOnly ? ' · 需有完整期間資料' : '');
       stocks = new Map(data.stocks.map(stock => [stock.code, stock]));
-      const before = select.value;
       select.replaceChildren(new Option('選擇股票', ''), ...data.stocks.map(stock => new Option(stock.code + ' ' + stock.name, stock.code)));
       select.value = stocks.has(before) ? before : '';
       showStock();
       get('fiveYearQuery').hidden = false;
-      output.replaceChildren();
       ranked.sort((a,b) => b.gap - a.gap || a.code.localeCompare(b.code));
       const rising = ranked.filter(stock => stock.gap > 0);
       stats(data, rising);
       renderTopTen(rising, data);
     } catch {
-      status.textContent = '私人五年結果暫時無法載入，請稍後重試。';
+      if (currentRequest === requestId) status.textContent = '私人五年結果暫時無法載入，請稍後重試。';
     } finally {
-      refresh.disabled = false;
+      if (currentRequest === requestId) refresh.disabled = false;
     }
   }
   select.onchange = showStock;
+  market.onchange = load;
   refresh.onclick = load;
   if (!get('fiveYearBuyAverage').hidden) load();
 })();

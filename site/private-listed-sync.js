@@ -209,7 +209,7 @@
   globalThis.PrivateListedSync = {
     profile, cached, pull, link, publish, summary, pack, unpack,
     strategyLedger: () => pullPrivateReport('strategy-ledger'),
-    fiveYearBuyAverage: () => pullPrivateReport('five-year-buy-average'),
+    fiveYearBuyAverage: (combined = false) => pullPrivateReport(combined ? 'five-year-combined' : 'five-year-buy-average'),
     readCode: config => [keyPrefix, config.key, config.read].join('.'),
   };
 })();

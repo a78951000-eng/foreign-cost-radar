@@ -34,15 +34,17 @@ export default {
     const listedStage = kind === 'listed-daily-stage';
     const strategyLedger = kind === 'strategy-ledger';
     const buyAverage = kind === 'five-year-buy-average';
-    if (kind !== null && kind !== 'inventory' && !archive && !listedStage && !strategyLedger && !buyAverage) return response(404, null);
+    const combinedAverage = kind === 'five-year-combined';
+    if (kind !== null && kind !== 'inventory' && !archive && !listedStage && !strategyLedger && !buyAverage && !combinedAverage) return response(404, null);
     const group = url.searchParams.get('group');
     const meta = archive && url.searchParams.get('meta') === '1';
-    if (archive && !/^(?:0[0-9]|1[0-9]|2[0-3])$/.test(group ?? '')) return response(404, null);
-    const vaultKey = archive ? 'listed-inventory-archive-v1:' + group :
+    if (archive && !/^(?:[0-3][0-9]|4[0-7])$/.test(group ?? '')) return response(404, null);
+    const vaultKey = archive ? (Number(group) < 24 ? 'listed-inventory-archive-v1:' : 'otc-inventory-archive-v1:') + group :
       kind === 'inventory' ? 'listed-inventory-pilot-v1' :
       listedStage ? 'listed-daily-stage-v1' :
       strategyLedger ? 'strategy-ledger-v1' :
-      buyAverage ? 'five-year-buy-average-v1' : 'listed-history-v1';
+      buyAverage ? 'five-year-buy-average-v1' :
+      combinedAverage ? 'five-year-combined-v1' : 'listed-history-v1';
     const method = request.method;
     if (!['GET', 'HEAD', 'PUT'].includes(method)) return response(405, 'Method not allowed', { Allow: 'GET, HEAD, PUT' });
     const origin = request.headers.get('Origin');
