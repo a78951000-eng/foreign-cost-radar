@@ -60,8 +60,8 @@
       add(card, 'span', subtitle);
     }
   }
-  function table(label, rows, report, positive) {
-    add(output, 'h2', label).className = 'title';
+  function renderTopTen(rows, report) {
+    add(output, 'h2', '五年買進均價高於收盤價 Top 10').className = 'title';
     const scroll = add(output, 'div');
     scroll.className = 'scroll';
     const table = add(scroll, 'table');
@@ -83,11 +83,11 @@
       const info = historyInfo(report, stock.code);
       const hint = add(name, 'span');
       hint.className = 'rankHistoryHint';
-      if (positive && info.hasPrior) {
+      if (info.hasPrior) {
         const move = info.oldRank - index;
         add(hint, 'span', (info.oldRank < 0 ? '新上榜' : move === 0 ? '持平' : (move > 0 ? '↑ ' : '↓ ') + Math.abs(move)) + ' · ');
       }
-      if (positive && info.streak) add(hint, 'span', '連續 ' + info.streak + ' 日 · ');
+      if (info.streak) add(hint, 'span', '連續 ' + info.streak + ' 日 · ');
       if (Number.isFinite(stock.holdingPct)) add(hint, 'span', '持股 ' + number(stock.holdingPct, '%')).className = 'rankHolding';
       const quote = add(add(row, 'td'), 'span');
       quote.className = 'rankCloseGroup';
@@ -137,8 +137,7 @@
       ranked.sort((a,b) => b.gap - a.gap || a.code.localeCompare(b.code));
       const rising = ranked.filter(stock => stock.gap > 0);
       stats(data, rising);
-      table('五年買進均價高於收盤價 Top 10', rising, data, true);
-      table('五年買進均價低於收盤價 Top 10', ranked.filter(stock => stock.gap < 0).reverse(), data, false);
+      renderTopTen(rising, data);
     } catch {
       status.textContent = '私人五年結果暫時無法載入，請稍後重試。';
     } finally {
