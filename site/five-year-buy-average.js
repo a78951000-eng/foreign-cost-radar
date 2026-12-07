@@ -29,7 +29,7 @@
       ' · 外資累計買進 ' + whole.format(stock.buyingShares) + ' 股' + (stock.capitalEvent ? ' · 期間有股本異動' : ''));
   }
   function historyInfo(report, code) {
-    const days = report.rankDays || {};
+    const days = report.holdingFilter ? report.rankDays || {} : {};
     const current = days[report.asof];
     const prior = days[current?.previous];
     const oldRank = prior?.codes.indexOf(code) ?? -1;
@@ -121,9 +121,12 @@
       }
       const data = await PrivateListedSync.fiveYearBuyAverage();
       if (!data) { status.textContent = '等待五年回補存檔產生第一份排行。'; return; }
-      const ranked = data.stocks.filter(stock => Number.isFinite(stock.gap));
+      const [minimum, maximum] = data.holdingFilter || [5, 50];
+      const ranked = data.stocks.filter(stock => Number.isFinite(stock.gap) &&
+        Number.isFinite(stock.holdingPct) && stock.holdingPct >= minimum && stock.holdingPct <= maximum);
       status.textContent = data.start + ' ～ ' + data.asof + ' · 共同基準日 ' + data.asof +
-        ' · ' + whole.format(ranked.length) + ' / ' + whole.format(data.archived) + ' 檔可比較';
+        ' · 外資持股 ' + minimum + '%～' + maximum + '%（含） · ' +
+        whole.format(ranked.length) + ' / ' + whole.format(data.archived) + ' 檔納入比較';
       stocks = new Map(data.stocks.map(stock => [stock.code, stock]));
       const before = select.value;
       select.replaceChildren(new Option('選擇股票', ''), ...data.stocks.map(stock => new Option(stock.code + ' ' + stock.name, stock.code)));

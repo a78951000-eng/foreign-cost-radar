@@ -15,6 +15,12 @@ from listed_daily import PrivateStore, SYNC
 
 
 RESULT = SYNC + "?dataset=five-year-buy-average"
+HOLDING_FILTER = [5, 50]
+
+
+def eligible_for_rank(row):
+    pct = row["holdingPct"]
+    return row["gap"] is not None and pct is not None and HOLDING_FILTER[0] <= pct <= HOLDING_FILTER[1]
 
 
 def start_of_window(end):
@@ -95,9 +101,11 @@ def main():
     previous, revision = store.read(RESULT, missing=True)
     with TemporaryDirectory() as tmp:
         report = build_report(archive, issuer_directory(), tmp)
-    top = sorted((row for row in report["stocks"] if (row["gap"] or 0) > 0),
+    ranked = [row for row in report["stocks"] if eligible_for_rank(row)]
+    top = sorted((row for row in ranked if row["gap"] > 0),
                  key=lambda row: (-row["gap"], row["code"]))[:10]
-    history = {**(previous or {}).get("rankDays", {})}
+    report["holdingFilter"] = HOLDING_FILTER
+    history = {**previous.get("rankDays", {})} if previous and previous.get("holdingFilter") == HOLDING_FILTER else {}
     history[report["asof"]] = {"previous": report["previousDay"], "codes": [row["code"] for row in top]}
     report["rankDays"] = history
     if previous == report:
@@ -109,9 +117,8 @@ def main():
     for _ in range(8):
         actual, actual_revision = store.read(RESULT, missing=True)
         if actual_revision == saved and actual == report:
-            ranked = sum(row["gap"] is not None for row in report["stocks"])
             print(f'Verified private five-year buying average: {report["start"]} to {report["asof"]}; '
-                  f'{ranked}/{report["archived"]} eligible for comparison.')
+                  f'{len(ranked)}/{report["archived"]} eligible after the foreign-ownership filter.')
             return
         time.sleep(8)
     raise RuntimeError("The encrypted results could not be verified")

@@ -3,11 +3,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from five_year_buy_average import aggregate, start_of_window
+from five_year_buy_average import aggregate, eligible_for_rank, start_of_window
 from inventory import db_at
 
 
 class FiveYearBuyingAverageTests(unittest.TestCase):
+    def test_foreign_ownership_filter_includes_both_boundary_values(self):
+        for value, expected in ((None, False), (4.99, False), (5, True), (50, True), (50.01, False)):
+            self.assertEqual(eligible_for_rank({"gap": -12, "holdingPct": value}), expected)
+        self.assertFalse(eligible_for_rank({"gap": None, "holdingPct": 10}))
+
     def test_window_respects_original_backfill_and_rolls_forward(self):
         self.assertEqual(start_of_window("2026-12-01"), "2021-12-02")
         self.assertEqual(start_of_window("2026-12-04"), "2021-12-05")
