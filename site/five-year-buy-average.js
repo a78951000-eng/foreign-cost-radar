@@ -82,5 +82,5 @@
   }
   select.onchange = showStock;
   refresh.onclick = load;
-  load();
+  if (!get('fiveYearBuyAverage').hidden) load();
 })();
