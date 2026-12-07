@@ -28,25 +28,85 @@
     add(lookup, 'p', '已配對 ' + coverage(stock) + ' 日 · 最早配對 ' + stock.first +
       ' · 外資累計買進 ' + whole.format(stock.buyingShares) + ' 股' + (stock.capitalEvent ? ' · 期間有股本異動' : ''));
   }
-  function table(label, rows) {
+  function historyInfo(report, code) {
+    const days = report.rankDays || {};
+    const current = days[report.asof];
+    const prior = days[current?.previous];
+    const oldRank = prior?.codes.indexOf(code) ?? -1;
+    let day = report.asof, streak = 0;
+    while (day && days[day]?.codes.includes(code)) {
+      streak++;
+      const previous = days[day].previous;
+      day = previous < day ? previous : null;
+    }
+    return {streak, oldRank, hasPrior: Boolean(prior)};
+  }
+  function stats(report, rising) {
+    const box = add(output, 'div');
+    box.className = 'rankStats';
+    const longest = rising.slice(0, 10).reduce((best, item) => {
+      const days = historyInfo(report, item.code).streak;
+      return days > best.days ? {days, label: item.code + ' ' + item.name} : best;
+    }, {days: 0, label: '等待保存排行'});
+    for (const [label, value, subtitle] of [
+      ['最長連續上榜', longest.days ? longest.days + ' 日' : '—', longest.label],
+      ['符合條件', whole.format(rising.length) + ' 檔', '外資均價高於市價'],
+      ['最高價差', rising.length ? '+' + number(rising[0].gap, '%') : '—', '五年買進均價']
+    ]) {
+      const card = add(box, 'div');
+      card.className = 'metric';
+      add(card, 'span', label);
+      add(card, 'strong', value).className = label === '最高價差' ? 'down' : '';
+      add(card, 'span', subtitle);
+    }
+  }
+  function table(label, rows, report, positive) {
     add(output, 'h2', label).className = 'title';
     const scroll = add(output, 'div');
     scroll.className = 'scroll';
     const table = add(scroll, 'table');
+    table.className = 'rankTable';
     const header = add(add(table, 'thead'), 'tr');
-    for (const title of ['名次', '股票', '收盤價', '買進均價', '價差率', '配對交易日']) add(header, 'th', title).scope = 'col';
+    for (const title of ['名次 / 股票', '收盤價', '外資均價', '價差率', '價差（元）', '期間外資買賣超（張）']) add(header, 'th', title).scope = 'col';
     const body = add(table, 'tbody');
     rows.slice(0, 10).forEach((stock, index) => {
       const row = add(body, 'tr');
-      add(row, 'td', index + 1);
-      const button = add(add(row, 'td'), 'button', stock.code + ' ' + stock.name + (stock.capitalEvent ? ' †' : ''));
-      button.type = 'button';
-      button.className = 'mini';
-      button.onclick = () => { select.value = stock.code; showStock(); select.focus(); };
-      add(row, 'td', number(stock.close));
-      add(row, 'td', number(stock.average));
-      add(row, 'td', (stock.gap > 0 ? '+' : '') + number(stock.gap, '%'));
-      add(row, 'td', coverage(stock));
+      row.dataset.code = stock.code;
+      row.tabIndex = 0;
+      row.onclick = () => { select.value = stock.code; showStock(); select.focus(); };
+      row.onkeydown = event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); row.click(); }
+      };
+      const name = add(row, 'td');
+      add(name, 'span', String(index + 1).padStart(2, '0')).className = 'rankNum' + (index < 3 ? ' lead' : '');
+      add(name, 'b', stock.code + ' ' + stock.name + (stock.capitalEvent ? ' †' : ''));
+      const info = historyInfo(report, stock.code);
+      const hint = add(name, 'span');
+      hint.className = 'rankHistoryHint';
+      if (positive && info.hasPrior) {
+        const move = info.oldRank - index;
+        add(hint, 'span', (info.oldRank < 0 ? '新上榜' : move === 0 ? '持平' : (move > 0 ? '↑ ' : '↓ ') + Math.abs(move)) + ' · ');
+      }
+      if (positive && info.streak) add(hint, 'span', '連續 ' + info.streak + ' 日 · ');
+      if (Number.isFinite(stock.holdingPct)) add(hint, 'span', '持股 ' + number(stock.holdingPct, '%')).className = 'rankHolding';
+      const quote = add(add(row, 'td'), 'span');
+      quote.className = 'rankCloseGroup';
+      add(quote, 'span', number(stock.close)).className = 'rankPriceValue';
+      const change = stock.previousClose > 0 ? stock.close - stock.previousClose : NaN;
+      const style = value => value > 0 ? 'up' : value < 0 ? 'down' : 'flat';
+      const signed = (value, suffix = '') => (value > 0 ? '+' : '') + number(value, suffix);
+      add(quote, 'span', Number.isFinite(change) ? signed(change) + ' (' + signed(change / stock.previousClose * 100, '%') + ')' : '—')
+        .className = 'rankDailyChange ' + style(change);
+      add(add(row, 'td'), 'span', number(stock.average)).className = 'rankPriceValue';
+      const gap = add(row, 'td', signed(stock.gap, '%'));
+      gap.className = 'down';
+      const track = add(gap, 'div');
+      track.className = 'rankBar';
+      add(track, 'i').style.width = Math.abs(stock.gap / rows[0].gap) * 100 + '%';
+      add(row, 'td', number(stock.average - stock.close));
+      const net = Number.isFinite(stock.netShares) ? stock.netShares / 1000 : NaN;
+      const lots = new Intl.NumberFormat('zh-TW', {minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero'});
+      add(row, 'td', Number.isFinite(net) ? lots.format(net) : '—').className = style(net);
     });
     if (!rows.length) add(add(body, 'tr'), 'td', '沒有符合條件的股票').colSpan = 6;
   }
@@ -72,8 +132,10 @@
       get('fiveYearQuery').hidden = false;
       output.replaceChildren();
       ranked.sort((a,b) => b.gap - a.gap || a.code.localeCompare(b.code));
-      table('五年買進均價高於收盤價 Top 10', ranked.filter(stock => stock.gap > 0));
-      table('五年買進均價低於收盤價 Top 10', ranked.filter(stock => stock.gap < 0).reverse());
+      const rising = ranked.filter(stock => stock.gap > 0);
+      stats(data, rising);
+      table('五年買進均價高於收盤價 Top 10', rising, data, true);
+      table('五年買進均價低於收盤價 Top 10', ranked.filter(stock => stock.gap < 0).reverse(), data, false);
     } catch {
       status.textContent = '私人五年結果暫時無法載入，請稍後重試。';
     } finally {

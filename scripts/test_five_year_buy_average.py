@@ -28,9 +28,10 @@ class FiveYearBuyingAverageTests(unittest.TestCase):
                     ])
             finally:
                 db.close()
-            days, rows = aggregate(path, "2026-01-01", "2026-01-03")
+            days, rows, prior = aggregate(path, "2026-01-01", "2026-01-03")
         self.assertEqual(len(days), 3)
-        self.assertEqual(rows, [("2330", "2026-01-01", 2, 40, 700.0, "33", None, 0)])
+        self.assertEqual(rows, [("2330", "2026-01-01", 2, 40, -40, 700.0, "33", None, 0)])
+        self.assertEqual(prior, {"2330": ("2026-01-02", 22.0)})
 
 
 if __name__ == "__main__":
