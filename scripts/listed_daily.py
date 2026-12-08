@@ -130,8 +130,8 @@ class FinMind:
         url = API + "?" + urlencode(dict(dataset=dataset, data_id=code, start_date=day, end_date=day))
         for attempt in range(3):
             time.sleep(max(0, self.next_request - time.monotonic()))
-            # 480 requests per rolling hour, leaving room below the 600/hour account limit.
-            self.next_request = time.monotonic() + 7.5
+            # At most 300/hour here plus 277/hour in the serial inventory workflow.
+            self.next_request = time.monotonic() + 12
             try:
                 with connect(url, bearer=self.token) as response:
                     body = json.load(response)
@@ -266,10 +266,15 @@ def main():
         stage = {"day": day, "prices": prices, "flow": {}, "holding": {}}
     print(f'Resuming private daily dataset for {stage["day"]}', flush=True)
     checkpoint = lambda: store.write(STAGE, stage)
-    collect(stage, finmind, checkpoint, time.monotonic() + 5.5 * 3600)
+    pause = None
+    try:
+        collect(stage, finmind, checkpoint, time.monotonic() + 5.5 * 3600)
+    except Paused as error:
+        pause = error
     daily = coverage(stage)
     if daily is None:
-        raise Paused("Coverage below threshold; current snapshot retained for scheduled retry")
+        print(f"{pause or 'Coverage below threshold'}; checkpoint saved for the next retry.", flush=True)
+        return
 
     # Re-read after collection so a manual upload while the job ran is retained.
     history, revision = store.read(SYNC)
