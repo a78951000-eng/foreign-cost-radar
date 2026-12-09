@@ -8,7 +8,7 @@
   const series = [
     ['A', 'A', '#53d3e1'], ['B', 'B', '#62a5ff'], ['C', 'C', '#68d9ab'],
     ['E', 'E', '#f6bc58'], ['F', 'F', '#ff9369'], ['G', 'G', '#ef829f'],
-    ['D', '0050', '#bd94fa'], ['TAIEX', '加權指數', '#e2e9f4']
+    ['D', '0050', '#bd94fa'], ['TAIEX', 'H 加權指數', '#e2e9f4']
   ];
   const selected = new Set(series.map(x => x[0]));
   const money = new Intl.NumberFormat('zh-TW', {maximumFractionDigits: 0});

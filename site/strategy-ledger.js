@@ -26,7 +26,7 @@
     return el;
   }
   function addAccountMetrics(summary, assets, capital, sales) {
-    const total = finite(assets) ? number.format(Math.round(assets)) + ' 元' : '待補收盤價';
+    const total = finite(assets) ? number.format(Math.round(assets)) + ' 元' : '待補收盤資料';
     const profit = finite(assets) && finite(capital) && capital > 0 ? assets - capital : NaN;
     const rate = profit / capital;
     const color = profit > 0 ? 'up' : profit < 0 ? 'down' : '';
@@ -43,7 +43,9 @@
     bar.setAttribute('aria-hidden', 'true');
     add(bar, 'i', '').style.width = finite(rate) ? Math.max(0, Math.min(100, 100 + rate * 100)) + '%' : '0%';
     add(track, 'span', finite(rate) ? pct.format(rate) : '—').className = color;
-    add(summary.querySelector('.ledger-account-label'), 'small', '賣出 ' + number.format(sales) + ' 次');
+    if (finite(sales)) {
+      add(summary.querySelector('.ledger-account-label'), 'small', '賣出 ' + number.format(sales) + ' 次');
+    }
     summary.parentNode.dataset.return = finite(rate) ? rate : '';
   }
   function addAccountHeading(summary, id, label) {
@@ -69,7 +71,7 @@
   }
   function renderHighlights() {
     const panel = document.getElementById('ledgerHighlights');
-    const strategies = [...content.children].filter(x => x.dataset.account !== 'D' && x.dataset.return !== '');
+    const strategies = [...content.children].filter(x => !['D', 'H'].includes(x.dataset.account) && x.dataset.return !== '');
     const best = Math.max(...strategies.map(x => Number(x.dataset.return)));
     const top = strategies.filter(x => Number(x.dataset.return) === best);
     const label = top.map(x => x.dataset.account).join('、');
@@ -140,6 +142,29 @@
     }
     return evidence;
   }
+  function renderTaiwanIndex(parent, performance, valuationDate) {
+    const capital = performance?.capital;
+    const opening = performance?.baselines?.TAIEX;
+    const closeValue = performance?.closes?.[valuationDate]?.TAIEX;
+    const ready = [capital, opening, closeValue].every(value => finite(value) && value > 0);
+    const details = add(parent, 'details', '');
+    details.className = 'ledger-account';
+    details.dataset.account = 'H';
+    const summary = add(details, 'summary', '');
+    addAccountHeading(summary, 'H', '台灣加權指數');
+    addAccountMetrics(summary, ready ? closeValue : NaN, capital);
+    const section = add(details, 'div', '');
+    section.className = 'ledger-account-body';
+    if (ready) {
+      const closing = closeValue / capital * opening;
+      table(section, ['標的','基準日','期初本金（元）','基準開盤（點）','估值日期','收盤（點）'],
+        [['台灣加權指數', performance.start, number.format(capital), number.format(opening),
+          valuationDate, number.format(closing)]]);
+    } else {
+      add(section, 'p', '等待同一估值日的加權指數收盤資料。');
+    }
+    add(section, 'p', '以策略共同起始日的指數開盤為基準，按指數價格報酬換算模擬資產。');
+  }
   function render(data) {
     const evidence60 = evidenceByCode([data.rankingEvidence, ...Object.values(data.signalHistory || {}), data.nextOpeningPlan]);
     const evidence120 = evidenceByCode([...Object.values(data.signalHistory120 || {}), data.nextOpeningPlan120]);
@@ -207,6 +232,7 @@
           number.format(benchmark.entryPriceTwd), number.format(shares), number.format(benchmark.closeTwd)]]);
       add(section, 'p', '以開盤價將本金全額投入，允許小數股，採價格報酬，未扣費用。');
     }
+    renderTaiwanIndex(fragment, data.performance, data.valuation?.date);
     const expanded = new Set([...content.querySelectorAll('.ledger-account[open]')].map(x => x.dataset.account));
     for (const el of fragment.querySelectorAll('.ledger-account')) el.open = expanded.has(el.dataset.account);
     content.replaceChildren(fragment);
