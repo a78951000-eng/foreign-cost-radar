@@ -7,6 +7,7 @@
   const pct = new Intl.NumberFormat('zh-TW', {style:'percent', minimumFractionDigits:2, signDisplay:'exceptZero'});
   const finite = value => typeof value === 'number' && Number.isFinite(value);
   const records = value => Array.isArray(value) && value.every(row => row && typeof row === 'object');
+  const tradesPerPage = 10;
   function validate(data) {
     const ids = data?.accounts?.map?.(a => a?.account).sort().join('');
     if (!data || !records(data.accounts) || !['ABC', 'ABCEFG'].includes(ids) ||
@@ -91,10 +92,41 @@
     const head = add(add(table, 'thead', ''), 'tr', '');
     headers.forEach(label => add(head, 'th', label).scope = 'col');
     const body = add(table, 'tbody', '');
+    appendRows(body, rows);
+    return body;
+  }
+  function appendRows(body, rows) {
     for (const row of rows) {
       const tr = add(body, 'tr', '');
       row.forEach(value => add(tr, 'td', value));
     }
+  }
+  function renderTrades(section, trades, stockLabel) {
+    const history = add(section, 'details', '');
+    add(history, 'summary', '成交紀錄');
+    const ordered = [...trades].sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
+    const columns = ['日期','股票','方向','股數','成交價','手續費','證交稅'];
+    const tradeRow = t => [t.date || '—', stockLabel(t.code), ({buy:'買進',sell:'賣出'})[t.side] || '—',
+      ...[t.shares,t.priceTwd,t.feeTwd,t.taxTwd].map(value => finite(value) ? number.format(value) : '—')];
+    const body = table(history, columns, ordered.slice(0, tradesPerPage).map(tradeRow));
+    let shown = tradesPerPage;
+    if (ordered.length <= shown) return;
+    const moreRow = add(body, 'tr', '');
+    const cell = add(moreRow, 'td', '');
+    cell.colSpan = columns.length;
+    const more = add(cell, 'button', '顯示更多');
+    more.type = 'button';
+    more.className = 'mini';
+    more.addEventListener('click', () => {
+      const firstNewRow = shown;
+      moreRow.remove();
+      appendRows(body, ordered.slice(shown, shown + tradesPerPage).map(tradeRow));
+      shown += tradesPerPage;
+      if (shown < ordered.length) body.append(moreRow);
+      const firstDate = body.rows[firstNewRow].cells[0];
+      firstDate.tabIndex = -1;
+      firstDate.focus();
+    });
   }
   function evidenceByCode(snapshots) {
     const evidence = new Map();
@@ -151,13 +183,7 @@
               finite(estimate) ? pct.format((estimate - cost) / cost) : '—', foreign?.date || '—'];
           }));
       }
-      if (account.trades.length) {
-        const history = add(section, 'details', '');
-        add(history, 'summary', '成交紀錄');
-        table(history, ['日期','股票','方向','股數','成交價','手續費','證交稅'],
-          account.trades.map(t => [t.date || '—', stockLabel(t.code), ({buy:'買進',sell:'賣出'})[t.side] || '—',
-            ...[t.shares,t.priceTwd,t.feeTwd,t.taxTwd].map(value => finite(value) ? number.format(value) : '—')]));
-      }
+      if (account.trades.length) renderTrades(section, account.trades, stockLabel);
     }
     const benchmark = data.accountD;
     if (benchmark && finite(benchmark.capitalTwd) && benchmark.capitalTwd > 0 &&
