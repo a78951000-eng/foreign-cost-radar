@@ -17,6 +17,7 @@ from listed_daily import PrivateStore, SYNC
 RESULT = SYNC + "?dataset=five-year-buy-average"
 COMBINED_RESULT = SYNC + "?dataset=five-year-combined"
 HOLDING_FILTER = [5, 50]
+OTC_PENDING_CORE_REPORT = {"7889"}
 
 class ArchivePending(ValueError):
     pass
@@ -74,16 +75,24 @@ def build_report(archive, directory, tmp, otc=None):
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda pair: archive.open(*pair), ((group, path) for group, path in paths.items() if not path.exists())))
     saved = {}
-    for path in paths.values():
+    for group, path in paths.items():
         if not path.exists():
             continue
         with read_db(path) as db:
-            saved.update(db.execute("SELECT ticker,through_day FROM backfill_progress WHERE through_day IS NOT NULL"))
-    if not targets or any(saved.get(code, "") < BOOTSTRAP_END for code in targets):
+            saved.update((code, day) for code, day in db.execute(
+                "SELECT ticker,through_day FROM backfill_progress WHERE through_day IS NOT NULL"
+            ) if group == int(code) % GROUPS + (OTC_OFFSET if combined and code in otc else 0))
+    pending = {code for code in targets if saved.get(code, "") < BOOTSTRAP_END}
+    allowed_pending = OTC_PENDING_CORE_REPORT.intersection(otc) if combined else set()
+    if not targets or pending - allowed_pending:
         ready = sum(saved.get(code, "") >= BOOTSTRAP_END for code in targets if not combined or code in otc)
         total = sum(not combined or code in otc for code in targets)
         raise ArchivePending(f"五年回補尚未完成（{ready}/{total} 檔）")
-    end = min(saved[code] for code in targets)
+    ready_targets = targets.keys() - pending
+    if not ready_targets:
+        raise ArchivePending("沒有已回補的股票")
+    paths = {group: path for group, path in paths.items() if path.exists()}
+    end = min(saved[code] for code in ready_targets)
     start = start_of_window(end)
     with ThreadPoolExecutor(max_workers=4) as pool:
         aggregates = list(pool.map(lambda path: aggregate(path, start, end), paths.values()))
@@ -97,7 +106,7 @@ def build_report(archive, directory, tmp, otc=None):
     stocks = []
     for group, (_, rows, prior) in zip(paths, aggregates):
         for code, first, matched, shares, net, weighted, close, holding, action in rows:
-            if code not in targets or (combined and (code in otc) != (group >= OTC_OFFSET)):
+            if code not in ready_targets or (combined and (code in otc) != (group >= OTC_OFFSET)):
                 continue
             name, listed = targets[code]
             expected = len(calendar) - bisect_left(calendar, max(listed, start))
@@ -111,8 +120,11 @@ def build_report(archive, directory, tmp, otc=None):
                                gap=round((average / close - 1) * 100, 8) if close and average else None))
             if combined:
                 stocks[-1]["market"] = "上櫃" if code in otc else "上市"
-    return dict(start=start, asof=end, previousDay=previous_day, sessions=len(calendar), archived=len(targets),
-                stocks=sorted(stocks, key=lambda item: item["code"]))
+    report = dict(start=start, asof=end, previousDay=previous_day, sessions=len(calendar), archived=len(targets),
+                  stocks=sorted(stocks, key=lambda item: item["code"]))
+    if pending:
+        report["pendingBackfill"] = [{"code": code, "name": targets[code][0]} for code in sorted(pending)]
+    return report
 
 
 def publish(store, endpoint, report, *, combined=False):

@@ -21,6 +21,8 @@ class FiveYearBuyingAverageTests(unittest.TestCase):
     def test_combined_report_uses_common_end_and_market_membership(self):
         class SampleArchive:
             def open(self, group, path):
+                if group == OTC_OFFSET + 7889 % GROUPS:
+                    return
                 code = "8069" if group >= OTC_OFFSET else "2330"
                 self.group_codes[group] = code
                 if code == "8069" and not self.otc_ready:
@@ -42,7 +44,7 @@ class FiveYearBuyingAverageTests(unittest.TestCase):
         archive.group_codes = {}
         archive.otc_ready = False
         listed = {"2330": ("Listed", "2026-12-01")}
-        otc = {"8069": ("OTC", "2026-12-01")}
+        otc = {"8069": ("OTC", "2026-12-01"), "7889": ("Pending", "2026-12-01")}
         with TemporaryDirectory() as tmp:
             with self.assertRaises(ArchivePending):
                 build_report(archive, listed, tmp, otc)
@@ -51,6 +53,8 @@ class FiveYearBuyingAverageTests(unittest.TestCase):
         self.assertEqual(report["asof"], "2026-12-01")
         self.assertEqual(set(archive.group_codes), {2330 % GROUPS, OTC_OFFSET + 8069 % GROUPS})
         self.assertEqual([row["market"] for row in report["stocks"]], ["上市", "上櫃"])
+        self.assertEqual(report["pendingBackfill"], [{"code": "7889", "name": "Pending"}])
+        self.assertEqual(report["archived"], 3)
         self.assertTrue(all(eligible_for_rank(row, complete=True) for row in report["stocks"]))
         self.assertFalse(eligible_for_rank({**report["stocks"][0], "expectedDays": 2}, complete=True))
 

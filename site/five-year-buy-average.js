@@ -146,7 +146,9 @@
       status.textContent = data.start + ' ～ ' + data.asof + ' · 共同基準日 ' + data.asof +
         ' · 外資持股 ' + minimum + '%～' + maximum + '%（含） · ' +
         whole.format(ranked.length) + ' / ' + whole.format(data.archived) + ' 檔納入比較' +
-        (data.completeOnly ? ' · 需有完整期間資料' : '');
+        (data.completeOnly ? ' · 需有完整期間資料' : '') +
+        (data.pendingBackfill?.length ? ' · 資料待補，暫不列入排行：' +
+          data.pendingBackfill.map(stock => stock.code + ' ' + stock.name).join('、') : '');
       stocks = new Map(data.stocks.map(stock => [stock.code, stock]));
       select.replaceChildren(new Option('選擇股票', ''), ...data.stocks.map(stock => new Option(stock.code + ' ' + stock.name, stock.code)));
       select.value = stocks.has(before) ? before : '';
