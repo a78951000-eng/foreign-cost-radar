@@ -4,6 +4,9 @@ from bisect import bisect_left
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import date, timedelta
+import gzip
+import json
+import math
 import os
 from pathlib import Path
 import sqlite3
@@ -12,6 +15,7 @@ import time
 
 from inventory_batch import Archive, BOOTSTRAP_END, GROUPS, OTC_OFFSET, START, issuer_directory
 from listed_daily import PrivateStore, SYNC
+from update import RAW, TPEX_SOURCE
 
 
 RESULT = SYNC + "?dataset=five-year-buy-average"
@@ -64,7 +68,60 @@ def aggregate(path, start, end):
     return days, rows, prior
 
 
-def build_report(archive, directory, tmp, otc=None):
+def extend_with_daily_snapshots(paths, targets, otc, listed, end, raw):
+    """Extend temporary archive copies through the last jointly available session."""
+    listed_by_day = {}
+    for code, stock in listed.items():
+        if code not in targets or code in otc:
+            continue
+        for row in stock["rows"]:
+            if row["date"] > end:
+                listed_by_day.setdefault(row["date"], {})[code] = row
+    otc_files = {p.name[:10]: p for p in raw.glob("????-??-??.json.gz") if p.name[:10] > end}
+    additions = {}
+    holdings = {}
+    for day in sorted(listed_by_day.keys() | otc_files.keys()):
+        if day not in listed_by_day or day not in otc_files:
+            break
+        with gzip.open(otc_files[day], "rt", encoding="utf-8") as stream:
+            otc_daily = json.load(stream)
+        if (otc_daily.get("date") != day or otc_daily.get("source") != TPEX_SOURCE or
+                set(otc_daily.get("coverage", {})) != {"TPEX"}):
+            raise ValueError(f"{day} 上櫃快照來源或日期不符")
+        day_groups = {}
+        day_holdings = {}
+        market_counts = []
+        for is_otc, rows in ((False, listed_by_day[day]), (True, otc_daily["stocks"])):
+            count = 0
+            for code, row in rows.items():
+                if code not in targets or (code in otc) != is_otc or row.get("date") != day:
+                    continue
+                close, volume, amount, buy, sell = (row.get(key) for key in
+                                                      ("close", "volume", "amount", "foreignBuy", "foreignSell"))
+                if not all(isinstance(x, (int, float)) and math.isfinite(x) for x in (close, volume, amount, buy, sell)):
+                    continue
+                if min(close, volume, amount) <= 0 or min(buy, sell) < 0 or max(buy, sell) > volume:
+                    continue
+                group = int(code) % GROUPS + (OTC_OFFSET if is_otc else 0)
+                day_groups.setdefault(group, []).append((code, day, str(close), volume, amount, buy, sell))
+                pct = row.get("holdingPct")
+                if isinstance(pct, (int, float)) and 0 <= pct <= 100:
+                    day_holdings[code] = pct
+                count += 1
+            market_counts.append(count)
+        if not all(market_counts):
+            break
+        for group, rows in day_groups.items():
+            additions.setdefault(group, []).extend(rows)
+        end, holdings = day, day_holdings
+    for group, rows in additions.items():
+        with closing(sqlite3.connect(paths[group])) as db, db:
+            db.executemany("INSERT OR IGNORE INTO price VALUES (?,?,?,?,?)", (row[:5] for row in rows))
+            db.executemany("INSERT OR IGNORE INTO flow VALUES (?,?,?,?)", ((row[0], row[1], *row[5:]) for row in rows))
+    return end, holdings
+
+
+def build_report(archive, directory, tmp, otc=None, *, listed_daily=None, raw=RAW):
     combined = otc is not None
     if combined and directory.keys() & otc.keys():
         raise ValueError("上市和上櫃名單有重複代號，請重新取得市場名單")
@@ -93,6 +150,9 @@ def build_report(archive, directory, tmp, otc=None):
         raise ArchivePending("沒有已回補的股票")
     paths = {group: path for group, path in paths.items() if path.exists()}
     end = min(saved[code] for code in ready_targets)
+    daily_holdings = {}
+    if combined and listed_daily:
+        end, daily_holdings = extend_with_daily_snapshots(paths, ready_targets, otc, listed_daily, end, raw)
     start = start_of_window(end)
     with ThreadPoolExecutor(max_workers=4) as pool:
         aggregates = list(pool.map(lambda path: aggregate(path, start, end), paths.values()))
@@ -116,7 +176,7 @@ def build_report(archive, directory, tmp, otc=None):
             stocks.append(dict(code=code, name=name, listed=listed, first=first, pairedDays=matched,
                                expectedDays=expected, buyingShares=shares, netShares=net, average=average, close=close,
                                previousClose=prior_close if prior_day == previous_day else None,
-                               holdingPct=float(holding) if holding is not None else None, capitalEvent=bool(action),
+                               holdingPct=float(holding) if holding is not None else daily_holdings.get(code), capitalEvent=bool(action),
                                gap=round((average / close - 1) * 100, 8) if close and average else None))
             if combined:
                 stocks[-1]["market"] = "上櫃" if code in otc else "上市"
@@ -161,7 +221,8 @@ def main():
     with TemporaryDirectory() as tmp:
         publish(store, RESULT, build_report(archive, directory, tmp))
         try:
-            combined = build_report(archive, directory, tmp, issuer_directory(otc=True))
+            listed_daily, _ = store.read(SYNC)
+            combined = build_report(archive, directory, tmp, issuer_directory(otc=True), listed_daily=listed_daily)
         except ArchivePending as pending:
             print(f'上市＋上櫃：{pending}')
             return

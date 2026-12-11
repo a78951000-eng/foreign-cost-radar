@@ -2,7 +2,7 @@ name: Private five-year buying average
 on:
   workflow_dispatch:
   workflow_run:
-    workflows: [Private five-year inventory archive]
+    workflows: [Private five-year inventory archive, Private TWSE daily update, Official market update]
     branches: [main]
     types: [completed]
 permissions:

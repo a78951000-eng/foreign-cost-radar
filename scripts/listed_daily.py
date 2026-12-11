@@ -216,7 +216,8 @@ def coverage(stage):
         with_holdings += bool(shares)
     total = len(stage["prices"])
     print(f'{stage["day"]}: matched {len(daily)}/{total}; holdings {with_holdings}/{total}', flush=True)
-    complete = (len(daily) / total >= MIN_COVERAGE and with_holdings / total >= MIN_COVERAGE
+    minimum_count = round(total * MIN_COVERAGE)
+    complete = (len(daily) >= minimum_count and with_holdings >= minimum_count
                 and all("holdingPct" in daily.get(code, {}) for code in SAMPLES))
     return daily if complete else None
 
@@ -240,24 +241,7 @@ def collect(stage, finmind, checkpoint, deadline):
         checkpoint()
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--verify", action="store_true", help="Sample three symbols without writing")
-    args = parser.parse_args()
-    store = PrivateStore(os.environ.get("PRIVATE_LISTED_SYNC_CODE", "").strip())
-    finmind = FinMind(os.environ.get("FINMIND_TOKEN", "").strip())
-    day, prices = latest_quotes()
-    history, revision = store.read(SYNC)
-    previous = stock_dates(history)[-1]
-    if args.verify:
-        for code in sorted(SAMPLES):
-            flow = flows(finmind.get(FLOW, code, day), prices[code]["volume"])
-            ownership = holding(finmind.get(HOLDING, code, day))
-            if not flow or not ownership:
-                raise ValueError(f"{day} missing matching flows or holdings for {code}")
-        print(f"{day} checked 3 TWSE price, FinMind flow and holding matches. Private date {previous}; read only.")
-        return
-
+def update_day(store, finmind, day, prices, previous, download_deadline):
     stage, _ = store.read(STAGE)
     if stage is None or stage["day"] <= previous:
         if day <= previous:
@@ -268,7 +252,7 @@ def main():
     checkpoint = lambda: store.write(STAGE, stage)
     pause = None
     try:
-        collect(stage, finmind, checkpoint, time.monotonic() + 5.5 * 3600)
+        collect(stage, finmind, checkpoint, download_deadline)
     except Paused as error:
         pause = error
     daily = coverage(stage)
@@ -288,10 +272,34 @@ def main():
         verified, current = store.read(SYNC)
         if current == new_revision and verified == merged:
             print(f'Published and verified {stage["day"]}: {len(daily)} securities, {len(stock_dates(verified))} sessions.')
-            return
+            return stage["day"]
         if time.monotonic() >= deadline:
             raise RuntimeError("Private write accepted but encrypted read-back could not be verified yet")
         time.sleep(10)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--verify", action="store_true", help="Sample three symbols without writing")
+    args = parser.parse_args()
+    store = PrivateStore(os.environ.get("PRIVATE_LISTED_SYNC_CODE", "").strip())
+    finmind = FinMind(os.environ.get("FINMIND_TOKEN", "").strip())
+    day, prices = latest_quotes()
+    history, _ = store.read(SYNC)
+    previous = stock_dates(history)[-1]
+    if args.verify:
+        for code in sorted(SAMPLES):
+            flow = flows(finmind.get(FLOW, code, day), prices[code]["volume"])
+            ownership = holding(finmind.get(HOLDING, code, day))
+            if not flow or not ownership:
+                raise ValueError(f"{day} missing matching flows or holdings for {code}")
+        print(f"{day} checked 3 TWSE price, FinMind flow and holding matches. Private date {previous}; read only.")
+        return
+    del history
+    download_deadline = time.monotonic() + 5.5 * 3600
+    completed = update_day(store, finmind, day, prices, previous, download_deadline)
+    if completed and completed < day and time.monotonic() < download_deadline:
+        update_day(store, finmind, day, prices, completed, download_deadline)
 
 
 if __name__ == "__main__":

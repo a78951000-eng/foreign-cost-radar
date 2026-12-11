@@ -1,11 +1,15 @@
+import gzip
+import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from five_year_buy_average import ArchivePending, aggregate, build_report, eligible_for_rank, start_of_window
+from five_year_buy_average import ArchivePending, aggregate, build_report, eligible_for_rank, extend_with_daily_snapshots, start_of_window
 from inventory import db_at
 from inventory_batch import GROUPS, OTC_OFFSET, progress_table
+from update import TPEX_SOURCE
 
 
 class FiveYearBuyingAverageTests(unittest.TestCase):
@@ -78,6 +82,30 @@ class FiveYearBuyingAverageTests(unittest.TestCase):
         self.assertEqual(len(days), 3)
         self.assertEqual(rows, [("2330", "2026-01-01", 2, 40, -40, 700.0, "33", None, 0)])
         self.assertEqual(prior, {"2330": ("2026-01-02", 22.0)})
+
+    def test_recent_snapshots_keep_existing_rows_and_stop_at_a_market_gap(self):
+        with TemporaryDirectory() as tmp:
+            raw = Path(tmp)
+            groups = {"2330": 2330 % GROUPS, "8069": OTC_OFFSET + 8069 % GROUPS}
+            paths = {group: raw / f"{group}.sqlite" for group in groups.values()}
+            for path in paths.values():
+                db_at(path).close()
+            def quote(day):
+                return dict(date=day, close=10, volume=100, amount=1000,
+                            foreignBuy=5, foreignSell=1, holdingPct=12)
+            for day in ("2026-12-02", "2026-12-03", "2026-12-04"):
+                with gzip.open(raw / f"{day}.json.gz", "wt", encoding="utf-8") as stream:
+                    json.dump(dict(date=day, source=TPEX_SOURCE, coverage={"TPEX": {}},
+                                   stocks={"8069": quote(day)}), stream)
+            listed = {"2330": {"rows": [quote("2026-12-02"), quote("2026-12-04")]}}
+            with closing(sqlite3.connect(paths[groups["2330"]])) as db, db:
+                db.execute("INSERT INTO price VALUES (?,?,?,?,?)", ("2330", "2026-12-02", "9", 100, 900))
+            end, ratios = extend_with_daily_snapshots(
+                paths, set(groups), {"8069"}, listed, "2026-12-01", raw)
+            self.assertEqual(end, "2026-12-02")
+            self.assertEqual(ratios, {"2330": 12, "8069": 12})
+            with closing(sqlite3.connect(paths[groups["2330"]])) as db:
+                self.assertEqual(db.execute("SELECT day,close FROM price").fetchall(), [("2026-12-02", "9")])
 
 
 if __name__ == "__main__":
