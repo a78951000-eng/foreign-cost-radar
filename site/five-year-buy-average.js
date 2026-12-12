@@ -7,7 +7,6 @@
   const lookup = get('fiveYearLookup');
   const query = get('fiveYearQuery');
   const refresh = get('fiveYearRefresh');
-  const market = get('fiveYearMarket');
   const decimal = new Intl.NumberFormat('zh-TW', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const whole = new Intl.NumberFormat('zh-TW', {maximumFractionDigits: 0});
   const number = (value, suffix = '') => Number.isFinite(value) ? decimal.format(value) + suffix : '—';
@@ -145,7 +144,6 @@
   }
   async function load() {
     const currentRequest = ++requestId;
-    const combined = market.value === 'combined';
     const before = select?.value;
     stocks.clear();
     ranking = undefined;
@@ -165,11 +163,10 @@
         }));
         return;
       }
-      const data = await PrivateListedSync.fiveYearBuyAverage(combined);
+      const data = await PrivateListedSync.fiveYearBuyAverage(true);
       if (currentRequest !== requestId) return;
       if (!data) {
-        status.textContent = combined ? '上櫃五年資料回補中，上市＋上櫃排行將在兩市場資料驗證後顯示。'
-          : '等待五年回補存檔產生第一份排行。';
+        status.textContent = '上櫃五年資料回補中，上市＋上櫃排行將在兩市場資料驗證後顯示。';
         return;
       }
       const holdingFilter = data.holdingFilter || [5, 50];
@@ -200,7 +197,6 @@
     }
   }
   if (select) select.onchange = showStock;
-  market.onchange = load;
   refresh.onclick = load;
   if (!get('fiveYearBuyAverage').hidden) load();
 })();
