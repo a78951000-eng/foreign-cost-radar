@@ -11,6 +11,7 @@
   const whole = new Intl.NumberFormat('zh-TW', {maximumFractionDigits: 0});
   const number = (value, suffix = '') => Number.isFinite(value) ? decimal.format(value) + suffix : '—';
   let stocks = new Map();
+  let ranking;
   let requestId = 0;
 
   function add(parent, tag, value = '') {
@@ -20,15 +21,31 @@
     return el;
   }
   const coverage = stock => stock.pairedDays + ' / ' + stock.expectedDays;
+  function exclusions(stock, [minimum, maximum], completeOnly) {
+    const reasons = [];
+    const missing = stock.expectedDays - stock.pairedDays;
+    if (completeOnly && missing > 0) reasons.push('缺 ' + whole.format(missing) + ' 個交易日的成交或外資買賣配對資料');
+    else if (completeOnly && stock.pairedDays !== stock.expectedDays) reasons.push('配對日數與應有交易日數不符');
+    if (!Number.isFinite(stock.holdingPct)) reasons.push('缺基準日外資持股比例');
+    else if (stock.holdingPct < minimum || stock.holdingPct > maximum) reasons.push('外資持股超出 ' + minimum + '%～' + maximum + '%');
+    if (!Number.isFinite(stock.gap)) reasons.push('缺可比較的五年買進均價或基準日收盤價');
+    return reasons;
+  }
   function showStock() {
     const stock = stocks.get(select.value);
     lookup.replaceChildren();
-    if (!stock) return;
+    if (!stock || !ranking) return;
     add(lookup, 'strong', stock.code + ' ' + stock.name);
     add(lookup, 'p', '五年外資買進均價 ' + number(stock.average, ' 元') +
-      ' · 收盤 ' + number(stock.close, ' 元') + ' · 外資持股 ' + number(stock.holdingPct, '%'));
+      ' · ' + ranking.asof + ' 收盤 ' + number(stock.close, ' 元') + ' · 外資持股 ' + number(stock.holdingPct, '%'));
     add(lookup, 'p', '已配對 ' + coverage(stock) + ' 日 · 最早配對 ' + stock.first +
       ' · 外資累計買進 ' + whole.format(stock.buyingShares) + ' 股' + (stock.capitalEvent ? ' · 期間有股本異動' : ''));
+    const reasons = exclusions(stock, ranking.holdingFilter, ranking.completeOnly);
+    const rank = ranking.ranks.get(stock.code);
+    if (reasons.length) add(lookup, 'p', '未納入排行：' + reasons.join('、'));
+    else if (stock.gap <= 0) add(lookup, 'p', '未入榜：五年買進均價未高於收盤價');
+    else if (rank > 10) add(lookup, 'p', '符合排行條件，第 ' + rank + ' 名，未進 Top 10');
+    else if (rank) add(lookup, 'p', '本榜第 ' + rank + ' 名');
   }
   function historyInfo(report, code) {
     const days = report.holdingFilter ? report.rankDays || {} : {};
@@ -118,6 +135,7 @@
     const combined = market.value === 'combined';
     const before = select.value;
     stocks.clear();
+    ranking = undefined;
     output.replaceChildren();
     lookup.replaceChildren();
     get('fiveYearQuery').hidden = true;
@@ -139,10 +157,12 @@
           : '等待五年回補存檔產生第一份排行。';
         return;
       }
-      const [minimum, maximum] = data.holdingFilter || [5, 50];
-      const ranked = data.stocks.filter(stock => Number.isFinite(stock.gap) &&
-        Number.isFinite(stock.holdingPct) && stock.holdingPct >= minimum && stock.holdingPct <= maximum &&
-        (!data.completeOnly || stock.pairedDays === stock.expectedDays));
+      const holdingFilter = data.holdingFilter || [5, 50];
+      const [minimum, maximum] = holdingFilter;
+      const ranked = data.stocks.filter(stock => exclusions(stock, holdingFilter, data.completeOnly).length === 0);
+      const rising = ranked.filter(stock => stock.gap > 0).sort((a, b) => b.gap - a.gap || a.code.localeCompare(b.code));
+      ranking = {asof: data.asof, holdingFilter, completeOnly: data.completeOnly,
+        ranks: new Map(rising.map((stock, index) => [stock.code, index + 1]))};
       status.textContent = data.start + ' ～ ' + data.asof + ' · 共同基準日 ' + data.asof +
         ' · 外資持股 ' + minimum + '%～' + maximum + '%（含） · ' +
         whole.format(ranked.length) + ' / ' + whole.format(data.archived) + ' 檔納入比較' +
@@ -154,8 +174,6 @@
       select.value = stocks.has(before) ? before : '';
       showStock();
       get('fiveYearQuery').hidden = false;
-      ranked.sort((a,b) => b.gap - a.gap || a.code.localeCompare(b.code));
-      const rising = ranked.filter(stock => stock.gap > 0);
       stats(data, rising);
       renderTopTen(rising, data);
     } catch {
