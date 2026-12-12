@@ -4,6 +4,7 @@ from bisect import bisect_left
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import date, timedelta
+from fractions import Fraction
 import gzip
 import json
 import math
@@ -22,12 +23,12 @@ RESULT = SYNC + "?dataset=five-year-buy-average"
 COMBINED_RESULT = SYNC + "?dataset=five-year-combined"
 HOLDING_FILTER = [5, 50]
 OTC_PENDING_CORE_REPORT = {"7889"}
-# Company disclosure: old shares stopped trading June 19–27 and each old
-# share became ten new shares when trading resumed on June 30.
-MATERIALS_CODE = "4763"
-MATERIALS_HALT = ("2025-06-19", "2025-06-27")
-MATERIALS_SPLIT = "2025-06-30"
-MATERIALS_RATIO = 10
+EVENTS_FILE = Path(__file__).with_name("five_year_verified_events.json")
+
+
+def verified_events():
+    with EVENTS_FILE.open(encoding="utf-8") as stream:
+        return json.load(stream)
 
 class ArchivePending(ValueError):
     pass
@@ -51,9 +52,15 @@ def read_db(path):
     return closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True))
 
 
-def aggregate(path, start, end):
-    adjusted = end >= MATERIALS_SPLIT and start < MATERIALS_SPLIT
+def aggregate(path, start, end, events=None):
+    if events is None:
+        events = verified_events()
     with read_db(path) as db:
+        db.execute("CREATE TEMP TABLE verified_halt(ticker, first, last, PRIMARY KEY(ticker, first, last))")
+        db.executemany("INSERT OR IGNORE INTO verified_halt VALUES (?,?,?)", (
+            (code, *event["halt"]) for code, records in events.items()
+            for event in records if "halt" in event and event["halt"][0] <= end and event["halt"][1] >= start
+        ))
         days = [day for day, in db.execute(
             "SELECT DISTINCT day FROM price WHERE day BETWEEN ? AND ?", (start, end))]
         rows = db.execute("""
@@ -67,21 +74,30 @@ def aggregate(path, start, end):
             LEFT JOIN price q ON q.ticker=p.ticker AND q.day=?
             LEFT JOIN holding h ON h.ticker=p.ticker AND h.day=?
             WHERE p.day BETWEEN ? AND ? AND p.volume > 0 AND p.amount > 0
-              AND NOT (p.ticker = ? AND p.day BETWEEN ? AND ?)
+              AND NOT EXISTS (SELECT 1 FROM verified_halt v WHERE v.ticker=p.ticker
+                              AND p.day BETWEEN v.first AND v.last)
             GROUP BY p.ticker
-        """, (start, end, end, end, start, end, MATERIALS_CODE, *MATERIALS_HALT)).fetchall()
-        if adjusted:
-            old_buys, old_net = db.execute("""
-                SELECT COALESCE(SUM(f.buy), 0), COALESCE(SUM(f.buy - f.sell), 0)
-                FROM price p JOIN flow f ON f.ticker=p.ticker AND f.day=p.day
-                WHERE p.ticker=? AND p.day>=? AND p.day<? AND p.volume>0 AND p.amount>0
-                  AND p.day NOT BETWEEN ? AND ?
-            """, (MATERIALS_CODE, start, MATERIALS_SPLIT, *MATERIALS_HALT)).fetchone()
-            # The weighted TWD amount stays the same: the VWAP is divided by
-            # the same factor by which pre-split purchases are multiplied.
-            rows = [(*row[:3], row[3] + old_buys * (MATERIALS_RATIO - 1),
-                     row[4] + old_net * (MATERIALS_RATIO - 1), *row[5:])
-                    if row[0] == MATERIALS_CODE else row for row in rows]
+        """, (start, end, end, end, start, end)).fetchall()
+        for index, row in enumerate(rows):
+            code, _, _, buys, net, *_ = row
+            splits = sorted((event for event in events.get(code, ()) if "ratio" in event
+                             and start < event["effective"] <= end), key=lambda event: event["effective"], reverse=True)
+            if not splits:
+                continue
+            factor = Fraction(1)
+            for current, earlier in zip(splits, [*splits[1:], {"effective": start}]):
+                factor *= Fraction(current["ratio"])
+                old_buys, old_net = db.execute("""
+                    SELECT COALESCE(SUM(f.buy), 0), COALESCE(SUM(f.buy - f.sell), 0)
+                    FROM price p JOIN flow f ON f.ticker=p.ticker AND f.day=p.day
+                    WHERE p.ticker=? AND p.day>=? AND p.day<? AND p.volume>0 AND p.amount>0
+                      AND NOT EXISTS (SELECT 1 FROM verified_halt v WHERE v.ticker=p.ticker
+                                      AND p.day BETWEEN v.first AND v.last)
+                """, (code, earlier["effective"], current["effective"])).fetchone()
+                # Split-adjusted shares and VWAP change inversely, preserving the TWD numerator.
+                buys += old_buys * (factor - 1)
+                net += old_net * (factor - 1)
+            rows[index] = (*row[:3], float(buys), float(net), *row[5:])
         prior = dict((code, (day, float(close))) for code, day, close in db.execute("""
             SELECT ticker, MAX(day), close FROM price WHERE day < ? GROUP BY ticker
         """, (end,)))
@@ -174,8 +190,9 @@ def build_report(archive, directory, tmp, otc=None, *, listed_daily=None, raw=RA
     if combined and listed_daily:
         end, daily_holdings = extend_with_daily_snapshots(paths, ready_targets, otc, listed_daily, end, raw)
     start = start_of_window(end)
+    events = verified_events()
     with ThreadPoolExecutor(max_workers=4) as pool:
-        aggregates = list(pool.map(lambda path: aggregate(path, start, end), paths.values()))
+        aggregates = list(pool.map(lambda path: aggregate(path, start, end, events), paths.values()))
     calendar = sorted({day for days, _, _ in aggregates for day in days})
     if combined:
         listed_days = {day for group, (days, _, _) in zip(paths, aggregates) if group < OTC_OFFSET for day in days}
@@ -191,7 +208,12 @@ def build_report(archive, directory, tmp, otc=None, *, listed_daily=None, raw=RA
             name, listed = targets[code]
             first_expected = max(listed, start)
             expected = len(calendar) - bisect_left(calendar, first_expected)
-            halted = [day for day in calendar if max(first_expected, MATERIALS_HALT[0]) <= day <= MATERIALS_HALT[1]] if code == MATERIALS_CODE else []
+            records = events.get(code, ())
+            halted = sorted({day for event in records if "halt" in event
+                             for day in calendar[bisect_left(calendar, max(first_expected, event["halt"][0])):]
+                             if day <= event["halt"][1]})
+            splits = [{"date": event["effective"], "ratio": event["ratio"]} for event in records
+                      if "ratio" in event and first_expected < event["effective"] <= end]
             expected -= len(halted)
             average = round(weighted / shares, 8) if shares > 0 and weighted > 0 else None
             close = float(close) if close is not None and float(close) > 0 else None
@@ -199,14 +221,15 @@ def build_report(archive, directory, tmp, otc=None, *, listed_daily=None, raw=RA
             stocks.append(dict(code=code, name=name, listed=listed, first=first, pairedDays=matched,
                                expectedDays=expected, buyingShares=shares, netShares=net, average=average, close=close,
                                previousClose=prior_close if prior_day == previous_day else None,
-                               holdingPct=float(holding) if holding is not None else daily_holdings.get(code), capitalEvent=bool(action),
+                               holdingPct=float(holding) if holding is not None else daily_holdings.get(code), capitalEvent=bool(action or splits),
                                gap=round((average / close - 1) * 100, 8) if close and average else None))
             if combined:
                 stocks[-1]["market"] = "上櫃" if code in otc else "上市"
             if halted:
                 stocks[-1]["suspendedDays"] = halted
-            if code == MATERIALS_CODE and first_expected < MATERIALS_SPLIT <= end:
+            if splits:
                 stocks[-1]["splitAdjusted"] = True
+                stocks[-1]["splits"] = splits
     report = dict(start=start, asof=end, previousDay=previous_day, sessions=len(calendar), archived=len(targets),
                   stocks=sorted(stocks, key=lambda item: item["code"]))
     if pending:

@@ -1,0 +1,462 @@
+{
+  "1101": [
+    {"halt": ["2025-08-13", "2025-08-13"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "1102": [
+    {"halt": ["2024-06-05", "2024-06-05"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "1218": [
+    {"halt": ["2026-08-13", "2026-08-13"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "1258": [
+    {"halt": ["2023-02-23", "2023-02-23"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "1314": [
+    {"halt": ["2026-04-08", "2026-04-08"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "1316": [
+    {"halt": ["2025-08-12", "2025-08-12"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "1410": [
+    {"halt": ["2022-08-26", "2022-08-28"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "1504": [
+    {"halt": ["2025-07-30", "2025-07-30"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "1570": [
+    {"halt": ["2025-10-01", "2025-10-01"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "1760": [
+    {"halt": ["2022-02-22", "2022-02-22"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "1788": [
+    {"halt": ["2026-06-18", "2026-06-21"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "1799": [
+    {"halt": ["2026-03-12", "2026-03-12"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "1909": [
+    {"halt": ["2026-08-12", "2026-08-12"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2072": [
+    {"halt": ["2026-06-25", "2026-06-25"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2102": [
+    {"halt": ["2023-02-10", "2023-02-12"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"},
+    {"halt": ["2025-05-13", "2025-05-13"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2207": [
+    {"halt": ["2025-12-18", "2025-12-18"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2236": [
+    {"halt": ["2024-10-28", "2024-10-28"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2314": [
+    {"halt": ["2026-11-10", "2026-11-10"], "source": "https://data.gov.tw/dataset/11677"}
+  ],
+  "2317": [
+    {"halt": ["2025-07-30", "2025-07-30"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2327": [
+    {"halt": ["2025-08-14", "2025-08-22"], "effective": "2025-08-25", "ratio": "4", "source": "https://tw.tradingview.com/news/reuters.com%2C2025-08-19%3Anewsml_MOPW34RC%3A0/"}
+  ],
+  "2363": [
+    {"halt": ["2024-08-06", "2024-08-06"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2392": [
+    {"halt": ["2025-11-13", "2025-11-13"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"},
+    {"halt": ["2026-05-13", "2026-05-13"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2429": [
+    {"halt": ["2023-09-27", "2023-09-27"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2436": [
+    {"halt": ["2025-03-07", "2025-03-09"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2438": [
+    {"halt": ["2023-09-27", "2023-09-27"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"},
+    {"halt": ["2026-07-06", "2026-07-06"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2449": [
+    {"halt": ["2024-04-26", "2024-04-28"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2497": [
+    {"halt": ["2025-12-30", "2025-12-30"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2601": [
+    {"halt": ["2025-04-24", "2025-04-24"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2718": [
+    {"halt": ["2024-02-21", "2024-02-21"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "2867": [
+    {"halt": ["2025-11-05", "2025-11-05"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2884": [
+    {"halt": ["2025-11-05", "2025-11-05"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2887": [
+    {"halt": ["2024-08-22", "2024-08-22"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2888": [
+    {"halt": ["2024-08-22", "2024-08-22"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "2905": [
+    {"halt": ["2025-11-05", "2025-11-05"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "3032": [
+    {"halt": ["2025-03-20", "2025-03-20"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"},
+    {"halt": ["2025-06-23", "2025-06-23"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "3036": [
+    {"halt": ["2022-04-13", "2022-04-13"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"},
+    {"halt": ["2023-09-14", "2023-09-14"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"},
+    {"halt": ["2025-07-15", "2025-07-15"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "3037": [
+    {"halt": ["2022-02-22", "2022-02-22"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "3041": [
+    {"halt": ["2024-03-14", "2024-03-14"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "3086": [
+    {"halt": ["2026-04-09", "2026-04-17"], "effective": "2026-04-20", "ratio": "10", "source": "https://www.tpex.org.tw/storage/eb_data/11503/11500014221.html"}
+  ],
+  "3090": [
+    {"halt": ["2025-07-15", "2025-07-15"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "3093": [
+    {"halt": ["2022-12-01", "2022-12-09"], "effective": "2022-12-12", "ratio": "4", "source": "https://m.esunsec.com.tw/news/instant-detail.aspx?id=%7BE99C4391-392F-443E-92D4-AEC0177D09B9%7D"}
+  ],
+  "3207": [
+    {"halt": ["2024-10-30", "2024-10-31"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "3226": [
+    {"halt": ["2026-01-09", "2026-01-11"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "3260": [
+    {"halt": ["2025-10-01", "2025-10-01"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "3290": [
+    {"halt": ["2025-10-23", "2025-10-26"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "3311": [
+    {"halt": ["2025-02-12", "2025-02-12"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "3313": [
+    {"halt": ["2025-12-08", "2025-12-08"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "3413": [
+    {"halt": ["2025-04-23", "2025-04-23"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "3426": [
+    {"halt": ["2026-02-09", "2026-02-09"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "3432": [
+    {"halt": ["2023-03-31", "2023-04-05"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "3491": [
+    {"halt": ["2024-03-13", "2024-03-13"], "source": "https://data.gov.tw/dataset/48665"},
+    {"halt": ["2026-07-15", "2026-07-15"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "3545": [
+    {"halt": ["2026-02-26", "2026-03-01"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "3587": [
+    {"halt": ["2026-07-31", "2026-08-02"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "3630": [
+    {"halt": ["2024-12-18", "2024-12-18"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "3665": [
+    {"halt": ["2026-06-10", "2026-06-10"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "3675": [
+    {"halt": ["2023-07-05", "2023-07-05"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "3712": [
+    {"halt": ["2025-11-13", "2025-11-13"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"},
+    {"halt": ["2026-05-13", "2026-05-13"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "4120": [
+    {"halt": ["2022-05-13", "2022-05-15"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4123": [
+    {"halt": ["2024-11-29", "2024-12-01"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4127": [
+    {"halt": ["2026-05-13", "2026-05-13"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4130": [
+    {"halt": ["2026-03-12", "2026-03-12"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4131": [
+    {"halt": ["2024-12-17", "2024-12-17"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4141": [
+    {"halt": ["2021-12-21", "2021-12-21"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "4154": [
+    {"halt": ["2025-10-27", "2025-10-27"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4169": [
+    {"halt": ["2026-07-23", "2026-07-23"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "4174": [
+    {"halt": ["2026-11-13", "2026-11-15"], "source": "https://data.gov.tw/dataset/48665"},
+    {"halt": ["2026-11-30", "2026-11-30"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4303": [
+    {"halt": ["2025-10-14", "2025-10-14"], "source": "https://data.gov.tw/dataset/48665"},
+    {"halt": ["2026-04-28", "2026-04-28"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4420": [
+    {"halt": ["2023-11-27", "2023-11-27"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4523": [
+    {"halt": ["2024-08-09", "2024-08-11"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4744": [
+    {"halt": ["2023-02-15", "2023-02-15"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4746": [
+    {"halt": ["2022-08-09", "2022-08-09"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "4747": [
+    {"halt": ["2024-10-30", "2024-10-31"], "source": "https://data.gov.tw/dataset/48665"},
+    {"halt": ["2026-08-20", "2026-08-28"], "effective": "2026-08-31", "ratio": "2", "source": "https://www.moneydj.com/KMDJ/news/newsviewer.aspx?a=527ddbda-0985-4164-9690-cbbbcdcde56a"}
+  ],
+  "4763": [
+    {"halt": ["2025-06-19", "2025-06-27"], "effective": "2025-06-30", "ratio": "10", "source": "https://m.cnyes.com/news/print/6006356"}
+  ],
+  "4772": [
+    {"halt": ["2025-06-27", "2025-06-29"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4939": [
+    {"halt": ["2025-09-26", "2025-09-29"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4944": [
+    {"halt": ["2023-05-02", "2023-05-02"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4945": [
+    {"halt": ["2025-03-07", "2025-03-09"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4972": [
+    {"halt": ["2023-04-07", "2023-04-09"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "4977": [
+    {"halt": ["2026-05-08", "2026-05-10"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "4987": [
+    {"halt": ["2026-02-09", "2026-02-09"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "5009": [
+    {"halt": ["2023-12-21", "2023-12-21"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "5102": [
+    {"halt": ["2022-03-09", "2022-03-09"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "5263": [
+    {"halt": ["2026-01-21", "2026-01-21"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "5278": [
+    {"halt": ["2024-11-28", "2024-12-06"], "effective": "2024-12-09", "ratio": "10", "source": "https://www.tpex.org.tw/storage/eb_data/11311/11300099401.html"}
+  ],
+  "5281": [
+    {"halt": ["2023-04-07", "2023-04-09"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "5314": [
+    {"halt": ["2025-03-20", "2025-03-28"], "effective": "2025-03-31", "ratio": "20", "source": "https://www.tpex.org.tw/storage/eb_data/11403/11400008901.html"},
+    {"halt": ["2025-08-12", "2025-08-12"], "source": "https://data.gov.tw/dataset/48665"},
+    {"halt": ["2025-10-14", "2025-10-14"], "source": "https://data.gov.tw/dataset/48665"},
+    {"halt": ["2025-12-08", "2025-12-08"], "source": "https://data.gov.tw/dataset/48665"},
+    {"halt": ["2026-05-13", "2026-05-13"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "5347": [
+    {"halt": ["2024-06-05", "2024-06-05"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "5381": [
+    {"halt": ["2023-02-20", "2023-02-20"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "5478": [
+    {"halt": ["2023-12-21", "2023-12-21"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "5536": [
+    {"halt": ["2022-09-07", "2022-09-16"], "effective": "2022-09-19", "ratio": "2", "source": "https://www.tpex.org.tw/storage/eb_data/11109/11100104821.html"}
+  ],
+  "5904": [
+    {"halt": ["2026-07-30", "2026-08-07"], "effective": "2026-08-10", "ratio": "10", "source": "https://www.tpex.org.tw/storage/eb_data/11507/11500046541.html"}
+  ],
+  "6108": [
+    {"halt": ["2024-08-09", "2024-08-11"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"},
+    {"halt": ["2024-10-08", "2024-10-08"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "6126": [
+    {"halt": ["2025-10-23", "2025-10-26"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6191": [
+    {"halt": ["2024-12-26", "2024-12-26"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "6247": [
+    {"halt": ["2022-10-12", "2022-10-12"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6275": [
+    {"halt": ["2024-11-01", "2024-11-03"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6415": [
+    {"halt": ["2022-07-06", "2022-07-12"], "effective": "2022-07-13", "ratio": "4", "source": "https://m.moneydj.com/f1a.aspx?a=e19b02ed-8bd1-44ce-8ef4-dd7c80b09721"}
+  ],
+  "6418": [
+    {"halt": ["2025-08-12", "2025-08-12"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6457": [
+    {"halt": ["2024-08-06", "2024-08-06"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6462": [
+    {"halt": ["2024-01-15", "2024-01-15"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6465": [
+    {"halt": ["2025-04-09", "2025-04-09"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6472": [
+    {"halt": ["2024-01-16", "2024-01-16"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"},
+    {"halt": ["2024-08-27", "2024-08-27"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "6474": [
+    {"halt": ["2026-06-15", "2026-06-15"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6514": [
+    {"halt": ["2024-03-13", "2024-03-13"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6535": [
+    {"halt": ["2024-11-29", "2024-12-01"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6541": [
+    {"halt": ["2024-08-27", "2024-08-27"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "6548": [
+    {"halt": ["2022-08-25", "2022-09-02"], "effective": "2022-09-05", "ratio": "5/2", "source": "https://www.tpex.org.tw/storage/eb_data/11109/1110010197.html"}
+  ],
+  "6550": [
+    {"halt": ["2022-09-21", "2022-09-21"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "6573": [
+    {"halt": ["2024-11-06", "2024-11-06"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "6594": [
+    {"halt": ["2022-08-24", "2022-08-24"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6612": [
+    {"halt": ["2024-04-17", "2024-04-17"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6613": [
+    {"halt": ["2022-08-18", "2022-08-26"], "effective": "2022-08-29", "ratio": "2", "source": "https://www.novatech.com.tw/investors/services"}
+  ],
+  "6624": [
+    {"halt": ["2025-12-08", "2025-12-08"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6670": [
+    {"halt": ["2025-03-11", "2025-03-11"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "6684": [
+    {"halt": ["2022-08-24", "2022-08-24"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6712": [
+    {"halt": ["2025-10-02", "2025-10-02"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6741": [
+    {"halt": ["2025-11-13", "2025-11-13"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6763": [
+    {"halt": ["2024-08-29", "2024-09-06"], "effective": "2024-09-09", "ratio": "10", "source": "https://www.tpex.org.tw/storage/eb_data/11309/11300089041.html"}
+  ],
+  "6806": [
+    {"halt": ["2025-08-13", "2025-08-13"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"},
+    {"halt": ["2025-11-13", "2025-11-13"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"},
+    {"halt": ["2026-05-13", "2026-05-13"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "6854": [
+    {"halt": ["2022-11-10", "2022-11-10"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"},
+    {"halt": ["2023-10-31", "2023-10-31"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "6902": [
+    {"halt": ["2024-05-24", "2024-05-26"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "6904": [
+    {"halt": ["2025-03-11", "2025-03-11"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "6919": [
+    {"halt": ["2025-07-14", "2025-07-20"], "effective": "2025-07-21", "ratio": "10", "source": "https://www.moneydj.com/KMDJ/News/NewsViewer.aspx?a=5e1f109f-c4fe-4243-a6e4-5f784f79d651"}
+  ],
+  "6949": [
+    {"halt": ["2026-08-27", "2026-09-06"], "effective": "2026-09-07", "ratio": "20", "source": "https://www.twse.com.tw/exchangeReport/TWTB7U?date=undefined&response=html&selectType=undefined"}
+  ],
+  "6994": [
+    {"halt": ["2025-05-15", "2025-05-15"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "7780": [
+    {"halt": ["2026-01-09", "2026-01-17"], "effective": "2026-01-19", "ratio": "10", "source": "https://www.nstock.tw/news/article_m?id=405899"}
+  ],
+  "8047": [
+    {"halt": ["2025-10-14", "2025-10-14"], "source": "https://data.gov.tw/dataset/48665"},
+    {"halt": ["2026-05-13", "2026-05-13"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "8059": [
+    {"halt": ["2024-12-26", "2024-12-26"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "8084": [
+    {"halt": ["2025-12-12", "2025-12-14"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "8087": [
+    {"halt": ["2026-12-01", "2026-12-01"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "8163": [
+    {"halt": ["2024-11-01", "2024-11-03"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "8291": [
+    {"halt": ["2024-08-08", "2024-08-08"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "8418": [
+    {"halt": ["2023-10-27", "2023-10-29"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "8420": [
+    {"halt": ["2024-04-15", "2024-04-15"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "8422": [
+    {"halt": ["2025-11-06", "2025-11-14"], "effective": "2025-11-17", "ratio": "10", "source": "https://news.cnyes.com/news/print/6232075"}
+  ],
+  "8426": [
+    {"halt": ["2026-11-12", "2026-11-12"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "8476": [
+    {"halt": ["2024-10-31", "2024-11-08"], "effective": "2024-11-11", "ratio": "2", "source": "https://news.cnyes.com/news/id/5764619"}
+  ],
+  "8489": [
+    {"halt": ["2025-10-15", "2025-10-15"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "8927": [
+    {"halt": ["2025-07-18", "2025-07-20"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "8932": [
+    {"halt": ["2024-08-29", "2024-09-06"], "effective": "2024-09-09", "ratio": "2", "source": "https://www.tpex.org.tw/storage/eb_data/11308/11300074941.html"},
+    {"halt": ["2026-02-25", "2026-03-06"], "effective": "2026-03-09", "ratio": "2", "source": "https://www.tpex.org.tw/storage/eb_data/11503/11500008331.html"}
+  ],
+  "8937": [
+    {"halt": ["2026-04-01", "2026-04-10"], "effective": "2026-04-13", "ratio": "4", "source": "https://news.cnyes.com/news/print/6377893"}
+  ],
+  "8938": [
+    {"halt": ["2024-04-15", "2024-04-15"], "source": "https://data.gov.tw/dataset/48665"}
+  ],
+  "9136": [
+    {"halt": ["2026-04-24", "2026-05-18"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "9188": [
+    {"halt": ["2022-01-04", "2022-01-04"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "9933": [
+    {"halt": ["2025-05-13", "2025-05-13"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
+  ],
+  "9960": [
+    {"halt": ["2026-04-28", "2026-04-28"], "source": "https://data.gov.tw/dataset/48665"}
+  ]
+}

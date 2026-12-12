@@ -123,6 +123,24 @@ class FiveYearBuyingAverageTests(unittest.TestCase):
             self.assertEqual(rows[0][2:6], (2, 130, 105, 3900))
             self.assertEqual(rows[0][5] / rows[0][3], 30)
 
+    def test_split_factors_compound_and_only_verified_halts_are_excluded(self):
+        dates = ["2025-04-07", "2025-04-08", "2025-04-09", "2025-04-10", "2025-04-11"]
+        events = {
+            "8932": [
+                {"halt": [dates[1], dates[1]], "effective": dates[2], "ratio": "2"},
+                {"effective": dates[4], "ratio": "5/2"},
+            ],
+        }
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "multiple-splits.sqlite"
+            with closing(db_at(path)) as db, db:
+                db.executemany("INSERT INTO price VALUES ('8932',?,?,100,?)", [
+                    (day, str(price), price * 100) for day, price in zip(dates, (100, 100, 50, 50, 20))
+                ])
+                db.executemany("INSERT INTO flow VALUES ('8932',?,3,1)", ((day,) for day in (*dates[:3], dates[4])))
+            _, rows, _ = aggregate(path, dates[0], dates[-1], events)
+        self.assertEqual(rows[0][2:6], (3, 25.5, 17, 510))
+
 
 if __name__ == "__main__":
     unittest.main()

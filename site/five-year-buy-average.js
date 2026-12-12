@@ -43,7 +43,13 @@
     if (stock.suspendedDays?.length) {
       add(lookup, 'p', '公告停牌日不計入應配對日：' + stock.suspendedDays.join('、'));
     }
-    if (stock.splitAdjusted) add(lookup, 'p', '已依公告的 1 股換 10 股換算為分割後股數與均價。');
+    if (stock.splitAdjusted) {
+      add(lookup, 'p', '已依公告換算為分割後股數與均價。');
+      for (const split of stock.splits || []) {
+        const [after, before = '1'] = split.ratio.split('/');
+        add(lookup, 'p', split.date + ' 生效 · ' + before + ' 股換 ' + after + ' 股');
+      }
+    }
     const reasons = exclusions(stock, ranking.holdingFilter, ranking.completeOnly);
     const rank = ranking.ranks.get(stock.code);
     if (reasons.length) add(lookup, 'p', '未納入排行：' + reasons.join('、'));
