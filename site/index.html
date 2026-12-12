@@ -351,7 +351,7 @@ async function connectCloud({force=false,checkOnly=false}={}){
     notice.textContent=checkOnly?'本機上市模式 · 已檢查雲端版本':'已同步最新雲端版本';
     return;
    }
-   const key=$('rankPeriod').value+'-'+rankScope;
+   const key=rankFileKey($('rankPeriod').value,rankScope);
    const code=m.catalog[selected]?selected:Object.keys(m.catalog)[0];
    const [ranks,stock]=await Promise.all([
     getCloud('ranks/'+key+'.json',m),
@@ -391,7 +391,7 @@ async function connectCloud({force=false,checkOnly=false}={}){
 
 async function refreshCloudRanks(){
  if(!cloudActive)return;
- const key=$('rankPeriod').value+'-'+rankScope, snapshot=cloud, request=++cloudToken;
+ const key=rankFileKey($('rankPeriod').value,rankScope), snapshot=cloud, request=++cloudToken;
  try{
   const rows=verifyRankSnapshot(await getCloud('ranks/'+key+'.json',snapshot),snapshot);
   const latest=await freshManifest();
@@ -400,24 +400,25 @@ async function refreshCloudRanks(){
   cloudRanks=rows;cloudKey=key;renderRank();
  }catch(error){if(request===cloudToken)$('cloudHome').textContent='雲端排行榜讀取失敗：'+error.message}
 }
-function historyLocal(ds,p,scope,calendar){let ownDates=new Set(Object.values(ds).flatMap(s=>s.rows.map(r=>r.date))),dates=calendar??[...ownDates].sort(),prev={},st={},out=[],maps=Object.fromEntries(Object.entries(ds).map(([c,s])=>[c,new Map(s.rows.map(r=>[r.date,r]))]));for(let i=p-1;i<dates.length;i++){let date=dates[i],a=[],eligible=0;if(!ownDates.has(date))continue;let windowDates=dates.slice(i-p+1,i+1);for(let [c,s] of Object.entries(ds)){if(scope==='stocks'&&!/^[1-9]\d{3}$/.test(c))continue;let m=maps[c],rr=windowDates.map(d=>m.get(d));if(rr.some(r=>!r||!Number.isFinite(r.foreignBuy)||!Number.isFinite(r.foreignSell)))continue;let v=cost(rr,p),r=rr.at(-1);if(!Number.isFinite(v)||v<=0||!Number.isFinite(r.close)||r.close<=0)continue;eligible++;let higher=(v/r.close-1)*100;if(!(higher>0))continue;a.push({code:c,name:s.name,close:r.close,c:v,diff:v-r.close,higher,n:totalNet(rr,p),holdingPct:r.holdingPct,returns:Object.fromEntries([5,10,20].map(h=>{let en=m.get(dates[i+1]),ex=m.get(dates[i+h]);return [h,en&&ex&&en.open>0?(ex.close/en.open-1)*100:null]}))})}a.sort((x,y)=>y.higher-x.higher||x.code.localeCompare(y.code));let qualifying=a.length;a=a.slice(0,10);let next={},nst={};a.forEach((x,j)=>{next[x.code]=j+1;nst[x.code]=(st[x.code]||0)+1;x.move=prev[x.code]==null?null:prev[x.code]-j-1;x.streak=nst[x.code]});prev=next;st=nst;out.push({date,eligible,qualifying,top:a})}return out}
+function historyLocal(ds,p,scope,calendar,filterHolding=false){let ownDates=new Set(Object.values(ds).flatMap(s=>s.rows.map(r=>r.date))),dates=calendar??[...ownDates].sort(),prev={},st={},out=[],maps=Object.fromEntries(Object.entries(ds).map(([c,s])=>[c,new Map(s.rows.map(r=>[r.date,r]))]));for(let i=p-1;i<dates.length;i++){let date=dates[i],a=[],complete=0,eligible=0;if(!ownDates.has(date))continue;let windowDates=dates.slice(i-p+1,i+1);for(let [c,s] of Object.entries(ds)){if(scope==='stocks'&&!/^[1-9]\d{3}$/.test(c))continue;let m=maps[c],rr=windowDates.map(d=>m.get(d));if(rr.some(r=>!r||!Number.isFinite(r.foreignBuy)||!Number.isFinite(r.foreignSell)))continue;let v=cost(rr,p),r=rr.at(-1);if(!Number.isFinite(v)||v<=0||!Number.isFinite(r.close)||r.close<=0)continue;complete++;if(filterHolding&&(!Number.isFinite(r.holdingPct)||r.holdingPct<5||r.holdingPct>50))continue;eligible++;let higher=(v/r.close-1)*100;if(!(higher>0))continue;a.push({code:c,name:s.name,close:r.close,c:v,diff:v-r.close,higher,n:totalNet(rr,p),holdingPct:r.holdingPct,returns:Object.fromEntries([5,10,20].map(h=>{let en=m.get(dates[i+1]),ex=m.get(dates[i+h]);return [h,en&&ex&&en.open>0?(ex.close/en.open-1)*100:null]}))})}a.sort((x,y)=>y.higher-x.higher||x.code.localeCompare(y.code));let qualifying=a.length;a=a.slice(0,10);let next={},nst={};a.forEach((x,j)=>{next[x.code]=j+1;nst[x.code]=(st[x.code]||0)+1;x.move=prev[x.code]==null?null:prev[x.code]-j-1;x.streak=nst[x.code]});prev=next;st=nst;out.push({date,complete,eligible,qualifying,top:a})}return out}
 function history(){let k=$('rankPeriod').value+'-'+rankScope;if(combinedMarket())return combinedRankings(+$('rankPeriod').value,rankScope).history;if(cloudActive&&mode==='real')return cloudKey===k?cloudRanks:[];let ds=dataset();if(historyCache?.ds===ds&&historyCache.k===k)return historyCache.h;let h=historyLocal(ds,+$('rankPeriod').value,rankScope);historyCache={ds,k,h};return h}
 function moveText(x){return x.move==null?'新上榜':x.move>0?'↑ '+x.move:x.move<0?'↓ '+(-x.move):'— 持平'}
 let combinedCache;
+function rankFileKey(period,scope){return period+'-'+(privateCombined()?'holding':scope)}
 function combinedRankings(period, scope) {
  const empty = {latest:{asof:'',universe:0,stale:0,insufficient:0,qualifying:0,listedEligible:0,top:[]},history:[]};
- const key = period + '-' + scope;
+ const key = rankFileKey(period,scope);
  const source = privateCombined()?privateListed?.data:real;
  if(!cloudActive || cloudKey !== key || !source)return empty;
  if(combinedCache?.source === source && combinedCache?.ranks === cloudRanks && combinedCache.key === key)return combinedCache.result;
  const listed = listedForComparison();
- const available = new Map(historyLocal(listed,period,scope,cloud.days).map(day=>[day.date,day]));
+ const available = new Map(historyLocal(listed,period,scope,cloud.days,privateCombined()).map(day=>[day.date,day]));
  const dateIndex = new Map(cloud.days.map((date,index)=>[date,index]));
  const days = [];
  let lastIndex = -2, previous = new Map();
  for(const otc of cloudRanks){
   const twse = available.get(otc.date);
-  if(!twse?.eligible)continue;
+  if(!twse?.complete)continue;
   const index = dateIndex.get(otc.date);
   if(index===undefined)continue;
   if(index!==lastIndex+1)previous.clear();
@@ -438,12 +439,13 @@ function drawHistory(){let h=history(),d=$('historyDate'),old=d.value;d.innerHTM
 function drawBack(h=history()){let trades=h.filter(x=>x.date>=$('backStart').value&&x.date<=$('backEnd').value).flatMap(x=>x.top),stats=[5,10,20].map(n=>{let values=trades.map(x=>x.returns?.[n]).filter(Number.isFinite),win=values.filter(x=>x>0).length;return {n,count:values.length,missing:trades.length-values.length,rate:values.length?100*win/values.length:NaN,avg:values.length?values.reduce((s,v)=>s+v,0)/values.length:NaN,worst:values.length?Math.min(...values):NaN}});$('backStats').innerHTML=stats.map(x=>metric(x.n+'日勝率',Number.isFinite(x.rate)?fmt(x.rate,1)+'%':'—',x.count+' 筆已結算')).join('');$('backRows').innerHTML=stats.map(x=>`<tr><td>${x.n}日</td><td>${x.count}</td><td>${x.missing}</td><td>${Number.isFinite(x.rate)?fmt(x.rate,1)+'%':'—'}</td><td class="${cls(x.avg)}">${pct(x.avg)}</td><td>${pct(x.worst)}</td></tr>`).join('')}
 $('historyDate').onchange=drawHistory;$('backStart').onchange=$('backEnd').onchange=()=>drawBack();
 function renderRank(){for(const [id,source] of [['otcMode','cloud'],['realMode','local'],['bothMode','both'],['privateMode','private'],['privateBothMode','privateBoth']]){const active=mode==='real'&&marketSource===source;$(id).classList.toggle('primary',active);$(id).setAttribute('aria-pressed',String(active))}renderRankBase();if(combinedMarket()){
- const key=$('rankPeriod').value+'-'+rankScope, summary=combinedRankings(+$('rankPeriod').value,rankScope).latest;
+ const key=rankFileKey($('rankPeriod').value,rankScope), summary=combinedRankings(+$('rankPeriod').value,rankScope).latest;
  const label=privateCombined()?'私人上市＋上櫃':'上市＋上櫃';
  const waiting=cloudActive&&cloudKey!==key;
  const missing=privateCombined()&&!privateListed?($('privateSyncStatus').textContent||'正在讀取私人上市資料…'):'尚無此週期的共同完整資料';
  $('cloudHome').textContent=label+' · '+(summary.asof?'共同基準日 '+summary.asof:waiting?'讀取上櫃排行中':missing);
  $('rankSource').textContent=summary.asof?(privateCombined()?'私人上市 ':'上市本機 ')+summary.listedEligible+' 檔符合期間資料要求'+(summary.otcEligible===null?'':' · 上櫃雲端 '+summary.otcEligible+' 檔符合期間資料要求')+'。':'以兩個市場共同且資料完整的交易日計算排行。';
+ if(privateCombined())$('rankSource').textContent='外資持股 5%～50%（含） · '+$('rankSource').textContent;
  if(waiting){refreshCloudRanks();return}
 }else if(cloudActive&&mode==='real'){let k=$('rankPeriod').value+'-'+rankScope;$('cloudHome').textContent=`僅上櫃 · 官方資料基準日 ${cloud.asof} · 已收錄 ${cloud.days.length} 日 · 尚未核實休市／缺漏日 · ${cloudKey===k?'已載入排名':'讀取排名中'}`;$('rankSource').textContent=`上櫃官方資料庫 ${Object.keys(cloud.catalog).length} 檔；最近快照 ${cloud.asof}。非即時；資料未還原除權息。`;if(cloudKey!==k){refreshCloudRanks();return}}else if(isPrivateListed())$('cloudHome').textContent=PrivateListedSync.summary(privateListed);else $('cloudHome').textContent=mode==='demo'?'示範模式 · 以下非真實行情':marketSource==='local'||returnToCloud?'本機上市資料':'尚未載入官方雲端資料';$('rankRefresh').textContent=privateCombined()?'重新整理私人上市與上櫃':isPrivateListed()?'重新整理私人上市資料':'重新整理雲端行情';let h=history(),last=h.at(-1);if(last){$('rankResults').querySelectorAll('[data-code]').forEach(el=>{let x=last.top.find(q=>q.code===el.dataset.code);if(x){let hint=document.createElement('span');hint.className='rankHistoryHint';hint.textContent=moveText(x)+' · 連續 '+x.streak+' 日';if(Number.isFinite(x.holdingPct)){let holding=document.createElement('span');holding.className='rankHolding';holding.textContent='持股 '+fmt(x.holdingPct)+'%';hint.append(' · ',holding)}el.firstElementChild.append(hint)}})}drawHistory()}
 function render(){renderBase();let rs=dataset()[selected]?.rows||[],last=rs.at(-1);let dist=$('costDistribution');renderTrend(rs);if(!last){dist.innerHTML='';$('holdingSummary').innerHTML='尚無資料';$('holdingChart').innerHTML='';return}let points=[...periods.map(n=>({n:n+'日',v:cost(rs,n),c:colors[n]})),{n:'收盤',v:last.close,c:'#f1f5f9'}],max=Math.max(...points.map(x=>Number.isFinite(x.v)?x.v:0),1);dist.innerHTML='<h2 class="title">外資成本分布</h2>'+points.map(x=>`<div class="distRow"><span>${x.n}</span><div class="distTrack"><i style="background:${x.c};width:${Number.isFinite(x.v)?x.v/max*100:0}%"></i></div><b>${fmt(x.v)}</b></div>`).join('');let vals=rs.slice(-60).map(r=>r.holdingPct),valid=vals.filter(Number.isFinite),v=last.holdingPct,p=rs.at(-2)?.holdingPct,p20=rs.at(-21)?.holdingPct;let delta=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)?signed(a-b)+' pp':'—';$('holdingSummary').innerHTML=metric('最新持股',Number.isFinite(v)?fmt(v)+'%':'—',last.date)+metric('較前日',delta(v,p),'百分點')+metric('較20日前',delta(v,p20),'百分點');let svg=$('holdingChart');if(!valid.length){svg.innerHTML='<text x="170" y="70" fill="#9aacc2" text-anchor="middle" font-size="12">尚無持股比例</text>';return}let lo=Math.min(...valid),hi=Math.max(...valid),span=Math.max(hi-lo,.1),d='',started=false;vals.forEach((v,i)=>{if(!Number.isFinite(v)){started=false;return}let x=10+i*285/Math.max(1,vals.length-1),y=110-(v-lo)/span*95;d+=(started?'L':'M')+x+' '+y+' ';started=true});svg.innerHTML=`<path d="${d}" stroke="#51d5e7" fill="none" stroke-width="2"/><text x="300" y="15" font-size="10" fill="#9aacc2">${fmt(hi)}%</text><text x="300" y="110" font-size="10" fill="#9aacc2">${fmt(lo)}%</text>`}

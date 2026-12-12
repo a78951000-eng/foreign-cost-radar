@@ -360,20 +360,25 @@ def build():
   for c,r in j['stocks'].items(): stocks[c].append(r)
  if not days: raise RuntimeError('尚無通過驗證的真實資料，停止發布')
  # per-stock daily data plus lightweight catalog; all rankings computed from historical universe, not today's survivors.
- catalog={}; ranks={f'{p}-{s}':defaultdict(list) for p in PERIODS for s in ['all','stocks']}; dayindex={d:i for i,d in enumerate(days)}; coverage={p:defaultdict(int) for p in PERIODS}; rowmaps={}; flagmaps={}
+ catalog={}; ranks={f'{p}-{s}':defaultdict(list) for p in PERIODS for s in ('all','stocks','holding')}; dayindex={d:i for i,d in enumerate(days)}; coverage={p:defaultdict(int) for p in PERIODS}; holding_coverage={p:defaultdict(int) for p in PERIODS}; rowmaps={}; flagmaps={}
  for c,rs in stocks.items():
   meta=rs[-1]; clean=[{k:v for k,v in r.items() if k not in ('name','market')} for r in rs]; rowmaps[c]={r['date']:r for r in clean}; write(SITE/'stocks'/f'{c}.json',{'name':meta['name'],'market':meta['market'],'rows':clean}); catalog[c]={'name':meta['name'],'market':meta['market'],'rows':[clean[-1]]}
   flagmaps[c]=features(clean,days)
   prefix=[0.]; qty=[0.]; net=[0.]
   for r in rs: prefix.append(prefix[-1]+r['amount']/r['volume']*r['foreignBuy']); qty.append(qty[-1]+r['foreignBuy']); net.append(net[-1]+r['foreignBuy']-r['foreignSell'])
+  ordinary=bool(re.fullmatch(r'[1-9]\d{3}',c))
   for i,r in enumerate(rs):
+   holding=r.get('holdingPct')
+   holding_eligible=ordinary and isinstance(holding,(int,float)) and 5<=holding<=50
    for p in PERIODS:
     if i+1<p or dayindex[r['date']]-dayindex[rs[i-p+1]['date']]!=p-1 or qty[i+1]<=qty[i+1-p]:continue
     coverage[p][r['date']]+=1; cost=(prefix[i+1]-prefix[i+1-p])/(qty[i+1]-qty[i+1-p]); higher=(cost/r['close']-1)*100
+    if holding_eligible:holding_coverage[p][r['date']]+=1
     if higher<=0:continue
     item=dict(code=c,name=r['name'],close=r['close'],c=round(cost,6),diff=round(cost-r['close'],6),higher=round(higher,6),n=net[i+1]-net[i+1-p],holdingPct=r.get('holdingPct'))
-    for s in ['all','stocks']:
-     if s=='all' or re.fullmatch(r'[1-9]\d{3}',c): ranks[f'{p}-{s}'][r['date']].append(item)
+    ranks[f'{p}-all'][r['date']].append(item)
+    if ordinary:ranks[f'{p}-stocks'][r['date']].append(item)
+    if holding_eligible:ranks[f'{p}-holding'][r['date']].append(item)
  benchmark_path=SITE/BENCHMARK
  benchmark=json.loads(benchmark_path.read_text(encoding='utf-8')) if benchmark_path.exists() else rowmaps.get('0050',{})
  for key,bydate in ranks.items():
@@ -388,7 +393,9 @@ def build():
      entry=rm.get(days[i+1]); exit=rm.get(days[i+h]); future[str(h)]=round((exit['close']/entry['open']-1)*100,6) if entry and exit and entry['open']>0 else None
      be=bm.get(days[i+1]); bx=bm.get(days[i+h]); trades[str(h)]=dict(exitDate=days[i+h],entry=entry['open'] if entry else None,exit=exit['close'] if exit else None,benchmark=bx['close']/be['open'] if be and bx and be['open']>0 else None)
     x['returns']=future; x['trades']=trades
-   history.append({'date':d,'top':top,'qualifying':len(ordered),'eligible':coverage[p][d] if scope=='all' else None}); prev=current
+   eligible={'all':coverage[p][d],'holding':holding_coverage[p][d]}.get(scope)
+   if scope=='holding':top=[{k:v for k,v in x.items() if k not in ('flags','trades','path','entryOpen')} for x in top]
+   history.append({'date':d,'top':top,'qualifying':len(ordered),'eligible':eligible}); prev=current
   write(SITE/'ranks'/f'{key}.json',history)
  for scope in ('all','stocks'):
   (SITE/'ranks'/f'240-{scope}.json').unlink(missing_ok=True)
