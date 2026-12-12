@@ -294,6 +294,9 @@
   "6126": [
     {"halt": ["2025-10-23", "2025-10-26"], "source": "https://data.gov.tw/dataset/48665"}
   ],
+  "6141": [
+    {"halt": ["2026-12-10", "2026-12-18"], "source": "https://newjust.masterlink.com.tw/z/zf/zfz/zfz_66B44E5B-6B89-453D-88FC-53EBF69F95D9.djhtm"}
+  ],
   "6191": [
     {"halt": ["2024-12-26", "2024-12-26"], "source": "https://wwwc.twse.com.tw/zh/trading/historical/twtawu.html"}
   ],

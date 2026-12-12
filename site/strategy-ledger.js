@@ -270,6 +270,8 @@
         if (gaps?.missingHoldingCosts?.length) notes.push('缺完整 60 日持股成本：' + gaps.missingHoldingCosts.join('、'));
         if (longGaps?.missingOpeningQuotes?.length) notes.push('120 日帳號缺開盤價：' + longGaps.missingOpeningQuotes.join('、'));
         if (longGaps?.missingHoldingCosts?.length) notes.push('缺完整 120 日持股成本：' + longGaps.missingHoldingCosts.join('、'));
+        const suspended = [...new Set([...(gaps?.suspended || []), ...(longGaps?.suspended || [])])];
+        if (suspended.length) notes.push('公告停牌：' + suspended.join('、') + '（持股按停牌前收盤價估值）');
         status.textContent = notes.join(' · ');
       } catch {
         status.textContent = '私人帳本暫時無法更新，請稍後重試。';

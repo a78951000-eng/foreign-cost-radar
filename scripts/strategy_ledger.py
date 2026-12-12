@@ -12,12 +12,14 @@ import time
 
 from listed_daily import SITE, SYNC, PrivateStore, connect, stock_dates
 from ledger_performance import update_performance
+from five_year_buy_average import verified_events
 
 
 LEDGER = SYNC + "?dataset=strategy-ledger"
 LOT = 1000
 WINDOW = 60
 LONG_WINDOW = 120
+HALTS = verified_events()
 ACCOUNTS = {
     WINDOW: {"A": 0.30, "B": 0.40, "C": 0.50},
     LONG_WINDOW: {"E": 0.30, "F": 0.40, "G": 0.50},
@@ -149,6 +151,45 @@ def trailing_days(days, day, period):
     return days[max(0, end - period):end]
 
 
+def halted(code, day):
+    return any(start <= day <= end for start, end in
+               (event["halt"] for event in HALTS.get(code, ()) if "halt" in event))
+
+
+def halt_mark(market, code, day):
+    closes = ((d, row["close"]) for d, row in market.history(code).items()
+              if d < day and price(row.get("close")))
+    return max(closes, default=(None, None))[1]
+
+
+def repair_halt_marks(ledger, market):
+    changed = False
+    for period, group in ACCOUNTS.items():
+        suffix = "" if period == WINDOW else str(period)
+        current = ledger.get("valuation" + suffix)
+        if not current:
+            continue
+        valuations = {**ledger.get("valuationHistory" + suffix, {}), current["date"]: current}
+        accounts = [a for a in ledger["accounts"] if a["account"] in group]
+        for day, status in ledger.get("sessionStatus" + suffix, {}).items():
+            fields = ("missingOpeningQuotes", "missingHoldingCosts")
+            suspended = {code for field in fields for code in status.get(field, ()) if halted(code, day)}
+            if not suspended:
+                continue
+            for field in fields:
+                status[field] = sorted(set(status.get(field, ())) - suspended)
+            status["suspended"] = sorted(set(status.get("suspended", ())) | suspended)
+            changed = True
+            for code in suspended:
+                held = any(sum(t["shares"] if t["side"] == "buy" else -t["shares"]
+                               for t in account["trades"] if t["date"] <= day and t["code"] == code) > 0
+                           for account in accounts)
+                close = halt_mark(market, code, day) if held and day in valuations else None
+                if price(close):
+                    valuations[day]["closeTwdByCode"].setdefault(code, close)
+    return changed
+
+
 def advance_day(ledger, market, day, previous, days, period=WINDOW):
     suffix = "" if period == WINDOW else str(period)
     prior_window = trailing_days(days, previous, period)
@@ -160,6 +201,7 @@ def advance_day(ledger, market, day, previous, days, period=WINDOW):
     assumptions = ledger["buyFeeAssumptions"]
     missing_opens = set()
     missing_cost = set()
+    suspended = set()
     marked = {}
     for account in ledger["accounts"]:
         if account["account"] not in ACCOUNTS[period]:
@@ -168,6 +210,9 @@ def advance_day(ledger, market, day, previous, days, period=WINDOW):
         sold = set()
         for holding in account["holdings"][:]:
             code = holding["code"]
+            if halted(code, day):
+                suspended.add(code)
+                continue
             cost = estimated_cost(market.history(code), prior_window, period)
             if cost is None:
                 missing_cost.add(code)
@@ -181,9 +226,11 @@ def advance_day(ledger, market, day, previous, days, period=WINDOW):
                 else:
                     missing_opens.add(code)
         picks = [x["code"] for x in plan["candidates"] if x["gapPct"] >= threshold * 100 and x["code"] not in sold]
+        paused_picks = {code for code in picks if halted(code, day)}
+        suspended.update(paused_picks)
         held = {p["code"] for p in account["holdings"]}
-        opens = {code: market.history(code).get(day, {}).get("open") for code in picks}
-        missing_opens.update(code for code in picks if not price(opens[code]))
+        opens = {code: None if code in paused_picks else market.history(code).get(day, {}).get("open") for code in picks}
+        missing_opens.update(code for code in picks if code not in paused_picks and not price(opens[code]))
         for code in picks:
             if code not in held and price(opens[code]) and trade(account, day, code, "buy", LOT, opens[code], assumptions):
                 held.add(code)
@@ -197,7 +244,7 @@ def advance_day(ledger, market, day, previous, days, period=WINDOW):
                     break
         for holding in account["holdings"]:
             code = holding["code"]
-            close = market.history(code).get(day, {}).get("close")
+            close = halt_mark(market, code, day) if code in suspended else market.history(code).get(day, {}).get("close")
             if price(close):
                 marked[code] = close
     valuation = ledger["valuation" + suffix]
@@ -210,7 +257,8 @@ def advance_day(ledger, market, day, previous, days, period=WINDOW):
         if price(close):
             ledger["accountD"].update(closeTwd=close, valuationDate=day)
     ledger.setdefault("sessionStatus" + suffix, {})[day] = {
-        "missingOpeningQuotes": sorted(missing_opens), "missingHoldingCosts": sorted(missing_cost)
+        "missingOpeningQuotes": sorted(missing_opens), "missingHoldingCosts": sorted(missing_cost),
+        "suspended": sorted(suspended)
     }
 
 
@@ -276,8 +324,9 @@ def main():
             break
         for period, suffix in ((WINDOW, ""), (LONG_WINDOW, "120")):
             advance_day(data, market, day, data["valuation" + suffix]["date"], days, period)
+    repaired = repair_halt_marks(data, market)
     performance_updated = update_performance(data, market, days)
-    if not migrated and not performance_updated and data["valuation"]["date"] == previous:
+    if not migrated and not repaired and not performance_updated and data["valuation"]["date"] == previous:
         print(f"No new common trading session after {previous}.")
         return
     if official("manifest.json")["generated"] != manifest["generated"]:

@@ -2,7 +2,7 @@ from copy import deepcopy
 from datetime import date, timedelta
 import unittest
 
-from strategy_ledger import add_long_accounts, advance_day, estimated_cost, trade
+from strategy_ledger import add_long_accounts, advance_day, estimated_cost, repair_halt_marks, trade
 from ledger_performance import account_closes
 
 
@@ -74,6 +74,22 @@ class StrategyLedgerTests(unittest.TestCase):
         self.assertEqual(estimated_cost(rows, days), 20)
         del rows[days[-1]]
         self.assertIsNone(estimated_cost(rows, days))
+
+    def test_repairs_known_halt_without_inventing_trades_or_erasing_other_gaps(self):
+        day = "2026-12-11"
+        data = {
+            "accounts": [{"account": "A", "trades": [{"date": "2026-12-04", "code": "6141",
+                                                      "side": "buy", "shares": 1000}]}],
+            "valuation": {"date": day, "closeTwdByCode": {}},
+            "sessionStatus": {day: {"missingOpeningQuotes": [], "missingHoldingCosts": ["6141", "2330"]}},
+        }
+        market = MarketFixture({"6141": {"2026-12-09": {"close": 26.75}}})
+        self.assertTrue(repair_halt_marks(data, market))
+        self.assertEqual(data["valuation"]["closeTwdByCode"], {"6141": 26.75})
+        self.assertEqual(data["sessionStatus"][day]["missingHoldingCosts"], ["2330"])
+        self.assertEqual(data["sessionStatus"][day]["suspended"], ["6141"])
+        self.assertEqual(len(data["accounts"][0]["trades"]), 1)
+        self.assertFalse(repair_halt_marks(data, market))
 
     def test_long_accounts_replay_original_dates_once_without_rewriting_abc_or_d(self):
         start = date(2026, 6, 1)
