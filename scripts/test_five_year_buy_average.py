@@ -107,6 +107,22 @@ class FiveYearBuyingAverageTests(unittest.TestCase):
             with closing(sqlite3.connect(paths[groups["2330"]])) as db:
                 self.assertEqual(db.execute("SELECT day,close FROM price").fetchall(), [("2026-12-02", "9")])
 
+    def test_materials_split_preserves_twd_paid_and_converts_old_shares(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "split.sqlite"
+            with closing(db_at(path)) as db, db:
+                db.executemany("INSERT INTO price VALUES (?,?,?,?,?)", [
+                    ("4763", "2025-06-18", "300", 100, 30000),
+                    ("4763", "2025-06-30", "30", 1000, 30000),
+                ])
+                db.executemany("INSERT INTO flow VALUES (?,?,?,?)", [
+                    ("4763", "2025-06-18", 10, 2),
+                    ("4763", "2025-06-30", 30, 5),
+                ])
+            _, rows, _ = aggregate(path, "2025-06-18", "2025-06-30")
+            self.assertEqual(rows[0][2:6], (2, 130, 105, 3900))
+            self.assertEqual(rows[0][5] / rows[0][3], 30)
+
 
 if __name__ == "__main__":
     unittest.main()

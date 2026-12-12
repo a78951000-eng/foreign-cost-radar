@@ -22,6 +22,12 @@ RESULT = SYNC + "?dataset=five-year-buy-average"
 COMBINED_RESULT = SYNC + "?dataset=five-year-combined"
 HOLDING_FILTER = [5, 50]
 OTC_PENDING_CORE_REPORT = {"7889"}
+# Company disclosure: old shares stopped trading June 19–27 and each old
+# share became ten new shares when trading resumed on June 30.
+MATERIALS_CODE = "4763"
+MATERIALS_HALT = ("2025-06-19", "2025-06-27")
+MATERIALS_SPLIT = "2025-06-30"
+MATERIALS_RATIO = 10
 
 class ArchivePending(ValueError):
     pass
@@ -46,6 +52,7 @@ def read_db(path):
 
 
 def aggregate(path, start, end):
+    adjusted = end >= MATERIALS_SPLIT and start < MATERIALS_SPLIT
     with read_db(path) as db:
         days = [day for day, in db.execute(
             "SELECT DISTINCT day FROM price WHERE day BETWEEN ? AND ?", (start, end))]
@@ -60,8 +67,21 @@ def aggregate(path, start, end):
             LEFT JOIN price q ON q.ticker=p.ticker AND q.day=?
             LEFT JOIN holding h ON h.ticker=p.ticker AND h.day=?
             WHERE p.day BETWEEN ? AND ? AND p.volume > 0 AND p.amount > 0
+              AND NOT (p.ticker = ? AND p.day BETWEEN ? AND ?)
             GROUP BY p.ticker
-        """, (start, end, end, end, start, end)).fetchall()
+        """, (start, end, end, end, start, end, MATERIALS_CODE, *MATERIALS_HALT)).fetchall()
+        if adjusted:
+            old_buys, old_net = db.execute("""
+                SELECT COALESCE(SUM(f.buy), 0), COALESCE(SUM(f.buy - f.sell), 0)
+                FROM price p JOIN flow f ON f.ticker=p.ticker AND f.day=p.day
+                WHERE p.ticker=? AND p.day>=? AND p.day<? AND p.volume>0 AND p.amount>0
+                  AND p.day NOT BETWEEN ? AND ?
+            """, (MATERIALS_CODE, start, MATERIALS_SPLIT, *MATERIALS_HALT)).fetchone()
+            # The weighted TWD amount stays the same: the VWAP is divided by
+            # the same factor by which pre-split purchases are multiplied.
+            rows = [(*row[:3], row[3] + old_buys * (MATERIALS_RATIO - 1),
+                     row[4] + old_net * (MATERIALS_RATIO - 1), *row[5:])
+                    if row[0] == MATERIALS_CODE else row for row in rows]
         prior = dict((code, (day, float(close))) for code, day, close in db.execute("""
             SELECT ticker, MAX(day), close FROM price WHERE day < ? GROUP BY ticker
         """, (end,)))
@@ -169,7 +189,10 @@ def build_report(archive, directory, tmp, otc=None, *, listed_daily=None, raw=RA
             if code not in ready_targets or (combined and (code in otc) != (group >= OTC_OFFSET)):
                 continue
             name, listed = targets[code]
-            expected = len(calendar) - bisect_left(calendar, max(listed, start))
+            first_expected = max(listed, start)
+            expected = len(calendar) - bisect_left(calendar, first_expected)
+            halted = [day for day in calendar if max(first_expected, MATERIALS_HALT[0]) <= day <= MATERIALS_HALT[1]] if code == MATERIALS_CODE else []
+            expected -= len(halted)
             average = round(weighted / shares, 8) if shares > 0 and weighted > 0 else None
             close = float(close) if close is not None and float(close) > 0 else None
             prior_day, prior_close = prior.get(code, (None, None))
@@ -180,6 +203,10 @@ def build_report(archive, directory, tmp, otc=None, *, listed_daily=None, raw=RA
                                gap=round((average / close - 1) * 100, 8) if close and average else None))
             if combined:
                 stocks[-1]["market"] = "上櫃" if code in otc else "上市"
+            if halted:
+                stocks[-1]["suspendedDays"] = halted
+            if code == MATERIALS_CODE and first_expected < MATERIALS_SPLIT <= end:
+                stocks[-1]["splitAdjusted"] = True
     report = dict(start=start, asof=end, previousDay=previous_day, sessions=len(calendar), archived=len(targets),
                   stocks=sorted(stocks, key=lambda item: item["code"]))
     if pending:

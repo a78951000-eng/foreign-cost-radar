@@ -17,7 +17,7 @@
 <p id="fiveYearStatus" class="status" role="status">正在讀取私人五年結果…</p>
 <div id="fiveYearQuery" hidden><label for="fiveYearCode">查詢股票</label> <select id="fiveYearCode"></select><div id="fiveYearLookup" class="notice real" aria-live="polite"></div></div>
 <div id="fiveYearRanks"></div>
-<p class="sub">只使用成交及外資買進資料皆可配對的交易日。上市未滿五年者從上市日起算。未還原除權息、分割或減資，† 表示期間有股本異動。籌碼與歷史行情資料來源 FinMind。</p>
+<p class="sub">只使用成交及外資買進資料皆可配對的交易日。上市未滿五年者從上市日起算。個股若有標示已換算分割，採分割後股份單位。其餘價格未還原除權息、分割或減資。† 表示期間有股本異動。籌碼與歷史行情資料來源 FinMind。</p>
 </section>
 <section class="panel"><h1 class="title">私人持股成本資料</h1><p class="sub">載入已驗證的成本結果檔。檔案會在目前的瀏覽器內讀取。</p>
 <div class="history-controls"><label for="historyFile">選擇成本結果 JSON</label><input id="historyFile" type="file" accept="application/json,.json"></div>
@@ -28,7 +28,7 @@
 <section class="panel"><h2 class="title">外資持股成本趨勢</h2><p class="sub"><span class="legend-line">● 平均成本（推估）</span>　<span class="legend-close">● 收盤價</span></p><canvas id="historyChart" role="img" aria-label="外資平均成本與收盤價趨勢圖"></canvas></section>
 <section class="panel"><div id="historyRanks"></div></section>
 </div></main>
-<script src="/private-listed-sync.js?v=combined-five-year"></script><script defer src="/five-year-buy-average.js?v=rank-eligibility"></script><script>
+<script src="/private-listed-sync.js?v=combined-five-year"></script><script defer src="/five-year-buy-average.js?v=verified-suspensions"></script><script>
 const get = id => document.getElementById(id);
 const money = new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2,minimumFractionDigits:2});
 const number = new Intl.NumberFormat('zh-TW',{maximumFractionDigits:0});
