@@ -5,6 +5,7 @@
   const output = get('fiveYearRanks');
   const select = get('fiveYearCode');
   const lookup = get('fiveYearLookup');
+  const query = get('fiveYearQuery');
   const refresh = get('fiveYearRefresh');
   const market = get('fiveYearMarket');
   const decimal = new Intl.NumberFormat('zh-TW', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -101,11 +102,13 @@
     rows.slice(0, 10).forEach((stock, index) => {
       const row = add(body, 'tr');
       row.dataset.code = stock.code;
-      row.tabIndex = 0;
-      row.onclick = () => { select.value = stock.code; showStock(); select.focus(); };
-      row.onkeydown = event => {
-        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); row.click(); }
-      };
+      if (select) {
+        row.tabIndex = 0;
+        row.onclick = () => { select.value = stock.code; showStock(); select.focus(); };
+        row.onkeydown = event => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); row.click(); }
+        };
+      }
       const name = add(row, 'td');
       add(name, 'span', String(index + 1).padStart(2, '0')).className = 'rankNum' + (index < 3 ? ' lead' : '');
       add(name, 'b', stock.code + ' ' + stock.name + (stock.capitalEvent ? ' †' : ''));
@@ -143,12 +146,14 @@
   async function load() {
     const currentRequest = ++requestId;
     const combined = market.value === 'combined';
-    const before = select.value;
+    const before = select?.value;
     stocks.clear();
     ranking = undefined;
     output.replaceChildren();
-    lookup.replaceChildren();
-    get('fiveYearQuery').hidden = true;
+    if (query) {
+      lookup.replaceChildren();
+      query.hidden = true;
+    }
     status.textContent = '正在讀取私人五年資料…';
     refresh.disabled = true;
     try {
@@ -171,19 +176,21 @@
       const [minimum, maximum] = holdingFilter;
       const ranked = data.stocks.filter(stock => exclusions(stock, holdingFilter, data.completeOnly).length === 0);
       const rising = ranked.filter(stock => stock.gap > 0).sort((a, b) => b.gap - a.gap || a.code.localeCompare(b.code));
-      ranking = {asof: data.asof, holdingFilter, completeOnly: data.completeOnly,
-        ranks: new Map(rising.map((stock, index) => [stock.code, index + 1]))};
       status.textContent = data.start + ' ～ ' + data.asof + ' · 共同基準日 ' + data.asof +
         ' · 外資持股 ' + minimum + '%～' + maximum + '%（含） · ' +
         whole.format(ranked.length) + ' / ' + whole.format(data.archived) + ' 檔納入比較' +
         (data.completeOnly ? ' · 需有完整期間資料' : '') +
         (data.pendingBackfill?.length ? ' · 資料待補，暫不列入排行：' +
           data.pendingBackfill.map(stock => stock.code + ' ' + stock.name).join('、') : '');
-      stocks = new Map(data.stocks.map(stock => [stock.code, stock]));
-      select.replaceChildren(new Option('選擇股票', ''), ...data.stocks.map(stock => new Option(stock.code + ' ' + stock.name, stock.code)));
-      select.value = stocks.has(before) ? before : '';
-      showStock();
-      get('fiveYearQuery').hidden = false;
+      if (query) {
+        ranking = {asof: data.asof, holdingFilter, completeOnly: data.completeOnly,
+          ranks: new Map(rising.map((stock, index) => [stock.code, index + 1]))};
+        stocks = new Map(data.stocks.map(stock => [stock.code, stock]));
+        select.replaceChildren(new Option('選擇股票', ''), ...data.stocks.map(stock => new Option(stock.code + ' ' + stock.name, stock.code)));
+        select.value = stocks.has(before) ? before : '';
+        showStock();
+        query.hidden = false;
+      }
       stats(data, rising);
       renderTopTen(rising, data);
     } catch {
@@ -192,7 +199,7 @@
       if (currentRequest === requestId) refresh.disabled = false;
     }
   }
-  select.onchange = showStock;
+  if (select) select.onchange = showStock;
   market.onchange = load;
   refresh.onclick = load;
   if (!get('fiveYearBuyAverage').hidden) load();
