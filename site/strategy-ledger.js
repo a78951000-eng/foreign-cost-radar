@@ -199,13 +199,17 @@
       const executionDay = account.earliestExecutionDate || data.earliestExecutionDate;
       if (signalDay && executionDay) add(section, 'p', '起始訊號 ' + signalDay + ' · 首次可成交日 ' + executionDay);
       if (account.holdings.length) {
-        table(section, ['股票','股數','持有成本（元／股）','外資估算成本（元／股）','差異率','外資成本日期'],
+        table(section, ['股票','股數','持有成本（元／股）','估值股價（元／股）','外資估算成本（元／股）','差異率','外資成本日期'],
           account.holdings.map(h => {
             const foreign = evidence.get(h.code);
             const cost = h.costIncludingFeeTwd / h.shares;
             const estimate = foreign?.estimatedCostTwd;
-            return [stockLabel(h.code), number.format(h.shares), number.format(cost), finite(estimate) ? number.format(estimate) : '—',
-              finite(estimate) ? pct.format((estimate - cost) / cost) : '—', foreign?.date || '—'];
+            const marketPrice = closeByCode[h.code];
+            const hasMarketPrice = valuation?.date >= latestTrade && finite(marketPrice) && marketPrice > 0;
+            const hasEstimate = finite(estimate) && estimate > 0;
+            return [stockLabel(h.code), number.format(h.shares), number.format(cost),
+              hasMarketPrice ? number.format(marketPrice) : '—', hasEstimate ? number.format(estimate) : '—',
+              hasMarketPrice && hasEstimate ? pct.format(estimate / marketPrice - 1) : '—', foreign?.date || '—'];
           }));
       }
       if (account.trades.length) renderTrades(section, account.trades, stockLabel);
