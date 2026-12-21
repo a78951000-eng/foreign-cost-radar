@@ -59,7 +59,7 @@ def account_closes(account, capital, valuations, dates):
     return points
 
 
-def update_performance(ledger, market, calendar):
+def update_performance(ledger, market, calendar, *, preserve_benchmarks=False):
     start = ledger["earliestExecutionDate"]
     through = ledger["valuation"]["date"]
     dates = [day for day in calendar if start <= day <= through]
@@ -79,7 +79,8 @@ def update_performance(ledger, market, calendar):
     baselines = {**current.get("baselines", {})}
     etf = market.history("0050")
     initial = ledger["benchmarkOpeningValues"] if ledger.get("benchmarkBaseDate") == start else {}
-    open_0050 = etf.get(start, {}).get("open") or initial.get("0050")
+    open_0050 = ((baselines.get("D") if preserve_benchmarks else None) or
+                 etf.get(start, {}).get("open") or initial.get("0050"))
     if positive(open_0050):
         baselines["D"] = open_0050
     if any("TAIEX" not in closes[day] for day in dates):
@@ -88,18 +89,19 @@ def update_performance(ledger, market, calendar):
         except (URLError, TimeoutError, ValueError, KeyError, TypeError):
             print("Official TAIEX prices unavailable; keeping verified benchmark observations.")
             index = {}
-        open_index = index.get(start, {}).get("open") or initial.get("TAIEX")
+        open_index = ((baselines.get("TAIEX") if preserve_benchmarks else None) or
+                      index.get(start, {}).get("open") or initial.get("TAIEX"))
         if positive(open_index):
             baselines["TAIEX"] = open_index
         if positive(baselines.get("TAIEX")):
             for day in dates:
                 close = index.get(day, {}).get("close")
-                if positive(close):
+                if positive(close) and (not preserve_benchmarks or "TAIEX" not in closes[day]):
                     closes[day]["TAIEX"] = capital * close / baselines["TAIEX"]
     if positive(baselines.get("D")):
         for day in dates:
             close = etf.get(day, {}).get("close")
-            if positive(close):
+            if positive(close) and (not preserve_benchmarks or "D" not in closes[day]):
                 closes[day]["D"] = capital * close / baselines["D"]
     updated = dict(start=start, capital=capital, baselines=baselines, closes=closes)
     if updated == current:

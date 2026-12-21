@@ -2,7 +2,7 @@ from copy import deepcopy
 from datetime import date, timedelta
 import unittest
 
-from strategy_ledger import add_long_accounts, advance_day, estimated_cost, repair_halt_marks, trade
+from strategy_ledger import MARKET_GAP_RULE, add_long_accounts, advance_day, estimated_cost, repair_halt_marks, replay_market_gap, trade
 from ledger_performance import account_closes
 
 
@@ -74,6 +74,38 @@ class StrategyLedgerTests(unittest.TestCase):
         self.assertEqual(estimated_cost(rows, days), 20)
         del rows[days[-1]]
         self.assertIsNone(estimated_cost(rows, days))
+
+    def test_replay_sells_on_signal_close_gap_at_the_following_open(self):
+        start = date(2026, 6, 1)
+        days = [(start + timedelta(days=i)).isoformat() for i in range(122)]
+        signal, bought, sold = days[-3:]
+        ledger = {
+            "accounts": [dict(account=code, threshold=threshold, trades=[])
+                         for codes in ("ABC", "EFG") for code, threshold in zip(codes, (.30, .40, .50))],
+            "firstSignalDate": signal,
+            "earliestExecutionDate": bought,
+            "initialCapitalPerAccountTwd": 100_000,
+            "valuation": {"date": sold},
+            "accountD": {"closeTwd": 90},
+            "buyFeeAssumptions": {"minimumTwd": 20, "rate": 0.001425},
+            "performance": {"closes": {sold: {"A": 12, "D": 34, "TAIEX": 56}}},
+        }
+        rows = {day: {"close": 100, "volume": 10, "amount": 1000, "foreignBuy": 1}
+                for day in days}
+        rows[bought]["open"] = 50
+        rows[sold].update(open=30, close=30)
+        market = MarketFixture({"2330": rows})
+        market.ranking = lambda day, window, period: {
+            "signalDate": day,
+            "candidates": [{"code": "2330", "gapPct": 60}] if day == signal else [],
+        }
+        replay_market_gap(ledger, market, days, set(days))
+        self.assertEqual(ledger["tradingRule"], MARKET_GAP_RULE)
+        for account in ledger["accounts"]:
+            self.assertEqual([(t["date"], t["side"], t["priceTwd"]) for t in account["trades"]],
+                             [(bought, "buy", 50), (sold, "sell", 30)])
+        self.assertEqual(ledger["accountD"], {"closeTwd": 90})
+        self.assertEqual(ledger["performance"]["closes"][sold], {"D": 34, "TAIEX": 56})
 
     def test_repairs_known_halt_without_inventing_trades_or_erasing_other_gaps(self):
         day = "2026-12-11"

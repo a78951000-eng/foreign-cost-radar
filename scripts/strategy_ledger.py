@@ -19,6 +19,7 @@ LEDGER = SYNC + "?dataset=strategy-ledger"
 LOT = 1000
 WINDOW = 60
 LONG_WINDOW = 120
+MARKET_GAP_RULE = "signal-close-gap-v1"
 HALTS = verified_events()
 ACCOUNTS = {
     WINDOW: {"A": 0.30, "B": 0.40, "C": 0.50},
@@ -213,13 +214,14 @@ def advance_day(ledger, market, day, previous, days, period=WINDOW):
             if halted(code, day):
                 suspended.add(code)
                 continue
-            cost = estimated_cost(market.history(code), prior_window, period)
-            if cost is None:
+            quotes = market.history(code)
+            cost = estimated_cost(quotes, prior_window, period)
+            signal_close = quotes.get(previous, {}).get("close")
+            if not price(cost) or not price(signal_close):
                 missing_cost.add(code)
                 continue
-            average_cost = holding["costIncludingFeeTwd"] / holding["shares"]
-            if cost / average_cost - 1 < threshold:
-                quote = market.history(code).get(day, {}).get("open")
+            if cost < signal_close * (1 + threshold):
+                quote = quotes.get(day, {}).get("open")
                 if price(quote):
                     trade(account, day, code, "sell", holding["shares"], quote, assumptions)
                     sold.add(code)
@@ -286,6 +288,40 @@ def add_long_accounts(ledger, market, days, available):
     return True
 
 
+def replay_market_gap(ledger, market, days, available):
+    """Rebuild strategy accounts from their original signal and execution dates."""
+    through = ledger["valuation"]["date"]
+    capital = ledger["initialCapitalPerAccountTwd"]
+    benchmark = deepcopy(ledger["accountD"])
+    for period, group in ACCOUNTS.items():
+        suffix = "" if period == WINDOW else str(period)
+        accounts = [account for account in ledger["accounts"] if account["account"] in group]
+        starts = {(account.get("firstSignalDate", ledger["firstSignalDate"]),
+                   account.get("earliestExecutionDate", ledger["earliestExecutionDate"]))
+                  for account in accounts}
+        if len(starts) != 1 or {account["account"] for account in accounts} != group.keys():
+            raise ValueError("策略帳號缺少可共同重算的起始日")
+        (signal, execution), = starts
+        start = days.index(signal)
+        sessions = days[start + 1:days.index(through) + 1]
+        window = trailing_days(days, signal, period)
+        if len(window) != period or not sessions or sessions[0] != execution or not set(window + sessions) <= available:
+            raise ValueError(f"{period} 日策略缺少完整起始交易日，保留原帳本")
+        for account in accounts:
+            account.update(cashTwd=capital, holdings=[], trades=[], feesAndTaxTwd=0)
+        for name in ("valuationHistory", "signalHistory", "sessionStatus"):
+            ledger[name + suffix] = {}
+        ledger["valuation" + suffix] = dict(date=signal, closeTwdByCode={})
+        ledger["nextOpeningPlan" + suffix] = market.ranking(signal, window, period)
+        for day in sessions:
+            previous = ledger["valuation" + suffix]["date"]
+            advance_day(ledger, market, day, previous, days, period)
+    ledger["accountD"] = benchmark
+    for day, values in ledger.get("performance", {}).get("closes", {}).items():
+        ledger["performance"]["closes"][day] = {code: value for code, value in values.items() if code in ("D", "TAIEX")}
+    ledger["tradingRule"] = MARKET_GAP_RULE
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", type=Path)
@@ -317,6 +353,9 @@ def main():
     if previous not in days:
         raise ValueError("The last ledger date is missing from the official calendar")
     migrated = add_long_accounts(data, market, days, available)
+    replayed = data.get("tradingRule") != MARKET_GAP_RULE
+    if replayed:
+        replay_market_gap(data, market, days, available)
     pending = days[days.index(previous) + 1:]
     for day in pending:
         if day not in available:
@@ -325,8 +364,8 @@ def main():
         for period, suffix in ((WINDOW, ""), (LONG_WINDOW, "120")):
             advance_day(data, market, day, data["valuation" + suffix]["date"], days, period)
     repaired = repair_halt_marks(data, market)
-    performance_updated = update_performance(data, market, days)
-    if not migrated and not repaired and not performance_updated and data["valuation"]["date"] == previous:
+    performance_updated = update_performance(data, market, days, preserve_benchmarks=replayed)
+    if not migrated and not replayed and not repaired and not performance_updated and data["valuation"]["date"] == previous:
         print(f"No new common trading session after {previous}.")
         return
     if official("manifest.json")["generated"] != manifest["generated"]:
@@ -335,6 +374,8 @@ def main():
     for _ in range(9):
         current, current_revision = store.read(LEDGER)
         if current_revision == saved and current == data:
+            if replayed:
+                print("Replayed six strategy accounts using estimated foreign cost versus signal-day close.")
             if migrated:
                 print("Added E, F and G using the original strategy start date and 120-session prices.")
             if performance_updated:
