@@ -17,6 +17,7 @@ from five_year_buy_average import verified_events
 
 LEDGER = SYNC + "?dataset=strategy-ledger"
 LOT = 1000
+EXCLUDED_CODES = {"6141"}
 WINDOW = 60
 LONG_WINDOW = 120
 MARKET_GAP_RULE = "signal-close-gap-v1"
@@ -98,6 +99,8 @@ class Market:
         candidates = []
         eligible = 0
         for code, stock in self.listed.items():
+            if code in EXCLUDED_CODES:
+                continue
             if not re.fullmatch(r"[1-9]\d{3}", code):
                 continue
             rows = self.history(code)
@@ -227,7 +230,7 @@ def advance_day(ledger, market, day, previous, days, period=WINDOW):
                     sold.add(code)
                 else:
                     missing_opens.add(code)
-        picks = [x["code"] for x in plan["candidates"] if x["gapPct"] >= threshold * 100 and x["code"] not in sold]
+        picks = [x["code"] for x in plan["candidates"] if x["gapPct"] >= threshold * 100 and x["code"] not in sold and x["code"] not in EXCLUDED_CODES]
         paused_picks = {code for code in picks if halted(code, day)}
         suspended.update(paused_picks)
         held = {p["code"] for p in account["holdings"]}
