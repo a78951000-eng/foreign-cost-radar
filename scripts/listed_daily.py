@@ -30,7 +30,7 @@ FLOW = "TaiwanStockInstitutionalInvestorsBuySell"
 HOLDING = "TaiwanStockShareholding"
 MAX_BYTES = 16 * 1024 * 1024
 RETAIN_DAYS = 150
-MIN_COVERAGE = 0.98
+MIN_COVERAGE = 0.95
 
 
 class Paused(RuntimeError):
@@ -213,13 +213,16 @@ def coverage(stage):
             continue
         shares = stage["holding"].get(code, {})
         daily[code] = {**quote, **flow, **shares}
-        with_holdings += bool(shares)
+        with_holdings += shares.get("holdingPct") is not None
     total = len(stage["prices"])
     print(f'{stage["day"]}: matched {len(daily)}/{total}; holdings {with_holdings}/{total}', flush=True)
-    minimum_count = round(total * MIN_COVERAGE)
+    minimum_count = math.ceil(total * MIN_COVERAGE)
     complete = (len(daily) >= minimum_count and with_holdings >= minimum_count
-                and all("holdingPct" in daily.get(code, {}) for code in SAMPLES))
-    return daily if complete else None
+                and all(daily.get(code, {}).get("holdingPct") is not None for code in SAMPLES))
+    if not complete:
+        return None
+    # Never publish a partial symbol as a complete ranking input.
+    return {code: row for code, row in daily.items() if row.get("holdingPct") is not None}
 
 
 def collect(stage, finmind, checkpoint, deadline):
