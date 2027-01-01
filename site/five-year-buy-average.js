@@ -22,6 +22,7 @@
   }
   const coverage = stock => stock.pairedDays + ' / ' + stock.expectedDays;
   function exclusions(stock, [minimum, maximum], completeOnly) {
+    if (String(stock.code) === '6141') return ['已排除選股'];
     const reasons = [];
     const missing = stock.expectedDays - stock.pairedDays;
     if (completeOnly && missing > 0) reasons.push('缺 ' + whole.format(missing) + ' 個交易日的成交或外資買賣配對資料');
